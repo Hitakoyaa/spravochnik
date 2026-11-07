@@ -66,6 +66,64 @@ function vStat(d, a, b) {
   return { total, byG, byP, waste, days, work, n: work.length, avg: work.length ? total / work.length : 0, mx, mn, zerno };
 }
 
+/* выход по сортам: мука в/с, 1/с, 2/с, отруби, кормовая мука, манка, сечка, зерноотходы — т и % от зерна в переработку */
+const VSORT = [["vs", "Мука высшего сорта"], ["1s", "Мука 1 сорта"], ["2s", "Мука 2 сорта"], ["muka", "Мука прочая"], ["otrubi", "Отруби"],
+  ["korm", "Мука кормовая"], ["manka", "Крупа манная"], ["sechka", "Сечка"], ["zo", "Зерноотходы"], ["other", "Прочее"]];
+function vSortOf(k) {
+  if (/^muka-.*-vs(-|$)/.test(k)) return "vs";
+  if (/^muka-.*-1s(-|$)/.test(k)) return "1s";
+  if (/^muka-.*-2s(-|$)/.test(k)) return "2s";
+  if (k.startsWith("muka")) return "muka";
+  if (k.startsWith("otrubi")) return "otrubi";
+  if (k.startsWith("korm")) return "korm";
+  if (k.startsWith("manka")) return "manka";
+  if (k.startsWith("sechka")) return "sechka";
+  if (k.startsWith("zernoot")) return "zo";
+  return "other";
+}
+function vGrades(mills, a, b, title) {
+  const s = {};
+  let zerno = 0;
+  mills.forEach((d) => {
+    Object.entries(d.produkty).forEach(([k, p]) => {
+      Object.entries(p.d).forEach(([dd, v]) => { if (dd >= a && dd <= b) { const g = vSortOf(k); s[g] = (s[g] || 0) + v; } });
+    });
+    Object.entries(d.zerno || {}).forEach(([dd, v]) => { if (dd >= a && dd <= b) zerno += v; });
+  });
+  const rows = VSORT.filter(([g]) => s[g]);
+  if (!rows.length) return "";
+  const tot = rows.reduce((t, [g]) => t + s[g], 0), muka = (s.vs || 0) + (s["1s"] || 0) + (s["2s"] || 0) + (s.muka || 0);
+  /* в сводке «зерно» обычно = сумма выхода; если зерна заметно меньше (кормовая мука не только из зерна) — проценты от выхода */
+  const zOk = zerno > 0 && Math.abs(tot - zerno) <= zerno * 0.05;
+  const base = zOk ? zerno : tot;
+  const pc = (v) => nf1.format(v / base * 100) + " %";
+  const line = (n, v, bold) => `<div class="shr"${bold ? ' style="font-weight:800"' : ""}><span class="m"><span class="n2">${esc(n)}</span></span>
+      <span class="num rv2" style="min-width:76px;text-align:right">${vT(v)} т</span><span class="num" style="min-width:58px;text-align:right;color:var(--muted)">${pc(v)}</span></div>`;
+  const loss = zOk ? zerno - tot : 0;
+  return `<div class="h2">${esc(title || "Выход по сортам")}</div><div class="card shg">
+    <div class="shh"><span class="m"><span class="n">${zOk ? "Зерно в переработку" : "Выход всего"}</span><span class="d">${zOk ? "проценты — от зерна" : "проценты — от общего выхода" + (zerno ? " (зерна в сводке " + vT(zerno) + " т — меньше выхода)" : "")}</span></span><span class="num rv" style="align-self:center">${vT(zOk ? zerno : tot)} т</span></div>
+    ${rows.map(([g, n]) => line(n, s[g])).join("")}
+    ${rows.filter(([g]) => ["vs", "1s", "2s", "muka"].includes(g)).length > 1 ? line("Мука всего", muka, true) : ""}
+    ${zOk ? line("Итого выход", tot, true) : ""}
+    ${Math.abs(loss) > zerno * 0.0005 && zOk ? line("Разница (зерно − выход)", loss) : ""}</div>`;
+}
+
+/* мельницы вместе: только те, где зерно в сводке сходится с выходом (иначе проценты от зерна врут) */
+function vZOk(d, a, b) {
+  let z = 0, o = 0;
+  Object.entries(d.zerno || {}).forEach(([dd, v]) => { if (dd >= a && dd <= b) z += v; });
+  Object.values(d.produkty).forEach((p) => Object.entries(p.d).forEach(([dd, v]) => { if (dd >= a && dd <= b) o += v; }));
+  return { ok: z > 0 && Math.abs(o - z) <= z * 0.05, o };
+}
+function vMillsGrades(a, b) {
+  const mills = V().podr.filter((d) => d.tip === "mill").map((d) => ({ d, ...vZOk(d, a, b) })).filter((x) => x.o > 0);
+  if (!mills.length) return "";
+  const ok = mills.filter((x) => x.ok), bad = mills.filter((x) => !x.ok);
+  if (!ok.length || !bad.length) return vGrades(mills.map((x) => x.d), a, b, "Мельницы вместе · выход по сортам");
+  return vGrades(ok.map((x) => x.d), a, b, (ok.length > 1 ? "Мельницы вместе" : ok[0].d.name) + " · выход по сортам") +
+    `<div class="note">${esc(bad.map((x) => x.d.name).join(", "))} — отдельно, в карточке: кормовая мука идёт не только из зерна, процент от зерна не считается.</div>`;
+}
+
 function vBars(items, label) {
   if (!items.length) return "";
   const W = 320, H = 110, n = items.length, step = (W - 8) / n, bw = Math.max(2, Math.min(24, step - (n > 40 ? 1 : 3)));
@@ -111,7 +169,7 @@ function viewVyr() {
       <span class="r"><span class="rv num" style="white-space:nowrap">${vT(st.total)} т</span></span>${I.chev}</button>`).join("");
   return {
     top: backbar("Выработка · данные по " + V().po, "Выработка · " + lbl),
-    main: vPicker() + `<div class="h2">Всего за период · ${esc(ruD(a))} — ${esc(ruD(b))}</div>` + sum + `<div class="h2">По подразделениям</div>` + cards +
+    main: vPicker() + `<div class="h2">Всего за период · ${esc(ruD(a))} — ${esc(ruD(b))}</div>` + sum + vMillsGrades(a, b) + `<div class="h2">По подразделениям</div>` + cards +
       `<div class="note">Источник — ежедневные сводки (мельницы — «Остатки производства», комбикорм — «Сведения кормоцех», крупы — «Сведения по крупяному заводу»). Сечка и зерноотходы в выработку не входят. Манка — на Мельнице №4.</div>`
   };
 }
@@ -136,6 +194,7 @@ function viewVyrD(id) {
   }
   if (st.waste) kv.push(["Отходы (сечка, зерноотходы)", vT(st.waste) + " т"]);
   h += `<div class="card kv">${kv.map(([k, v]) => `<div><span>${esc(k)}</span><b class="num">${esc(v)}</b></div>`).join("")}</div>`;
+  if (d.tip === "mill") h += vGrades([d], a, b);
   const [ser, sl] = vSeries(st, a, b);
   if (st.total) h += vBars(ser, sl);
   if (st.byP.length) {
