@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -319,11 +319,10 @@ function viewStock(chip) {
       list.map((z) => `<button class="row" data-go="#zerno/${encodeURIComponent(z.key)}"><span class="m"><span class="n">${esc(z.kultura)}</span><span class="d">${z.po_firmam.length} ${plural(z.po_firmam.length, "фирма", "фирмы", "фирм")}</span></span><span class="r num"><span class="rv">${T(z.ostatok_kg)} т</span></span>${I.chev}</button>`).join("") +
       (list.length ? "" : `<div class="empty">Ничего не найдено</div>`);
   } else if (chip === "tara") {
-    const work = tara().filter((m) => m.v_rabote && match(Q, m.name, m.mesto, (m.dlya || []).join(" ")))
-      .sort((a, b) => (a.hvatit_dney == null ? 1e9 : a.hvatit_dney) - (b.hvatit_dney == null ? 1e9 : b.hvatit_dney));
+    const work = tara().filter((m) => m.v_rabote && match(Q, m.name, m.mesto, (m.dlya || []).join(" ")));
     const rest = tara().filter((m) => !m.v_rabote);
     body = taraPodRazn() + `<div class="note">В работе — мешки и этикетки продукции, которая вырабатывалась за последние ${DATA.meta.nastroyki ? DATA.meta.nastroyki.v_rabote_dney : 30} дней или есть в активных разнарядках. Расход — по средней выработке фасовки.</div>` +
-      work.map(taraRow).join("") + (work.length ? "" : `<div class="empty">Ничего не найдено</div>`) +
+      taraWork(work) + (work.length ? "" : `<div class="empty">Ничего не найдено</div>`) +
       `<button class="btn sec" data-go="#taraall">Подробнее: все остальные (${rest.length})</button>`;
   } else {
     const groups = chip === "all" ? GROUPS : GROUPS.filter((g) => g.id === chip);
@@ -359,19 +358,37 @@ function taraRow(m) {
     <span class="m"><span class="n">${esc(m.name)}</span><span class="d num">${esc(m.mesto)} · ${N(m.ostatok)} ${esc(m.ed)}${m.rashod_v_sutki ? " · расход ~" + N(m.rashod_v_sutki) + "/сут" : ""}</span>${prTxt(m)}</span>
     <span class="r"><span class="badge ${daysCls(m.hvatit_dney)} num">${daysTxt(m.hvatit_dney)}</span></span></button>`;
 }
+/* группировка по продукции: мешок (пакет) → этикетка; группы — по самой тревожной позиции */
+const TARA_VID = { "мешок": 0, "пакет": 1, "этикетка": 2, "пломба": 3 };
+function taraGroups(list, score) {
+  const g = new Map();
+  list.forEach((m) => { const k = (m.dlya || [])[0] || "~" + m.name; if (!g.has(k)) g.set(k, []); g.get(k).push(m); });
+  const out = [...g.entries()].map(([k, l]) => ({ k, l: l.sort((x, y) => (TARA_VID[x.vid] ?? 9) - (TARA_VID[y.vid] ?? 9)), s: Math.min(...l.map(score)) }));
+  out.sort((x, y) => x.s - y.s || x.k.localeCompare(y.k, "ru"));
+  return out;
+}
 function taraPodRazn() {
   const seen = new Set();
   const list = tara().filter((m) => m.pod_razn_nuzhno && match(Q, m.name, m.mesto, (m.dlya || []).join(" "))).filter((m) => {
     const k = (m.pod_razn_vmeste || [m.name]).join("|"); if (seen.has(k)) return false; seen.add(k); return true;
-  }).sort((a, b) => a.pod_razn_raznica - b.pod_razn_raznica);
+  });
   if (!list.length) return "";
   const bad = list.filter((m) => m.pod_razn_raznica < 0).length;
-  return `<div class="h2">Под разнарядки (надо вытарить)${bad ? " · не хватает " + bad : ""}</div>` + list.map((m) => {
-    const r = m.pod_razn_raznica, nm = (m.pod_razn_vmeste || [m.name]).join(" + ");
-    return `<button class="row" data-go="#tara/${encodeURIComponent(m.key)}" style="align-items:flex-start">
-      <span class="m"><span class="n">${esc(nm)}</span><span class="d num">нужно ${N(m.pod_razn_nuzhno)} · есть ${N(m.pod_razn_ostatok)} ${esc(m.ed)}</span><span class="d">${esc((m.dlya || []).join(", "))}</span></span>
-      <span class="r"><span class="badge ${r < 0 ? "b-bad" : "b-ok"} num">${r < 0 ? "не хватает " + N(-r) : "излишек " + N(r)}</span></span></button>`;
-  }).join("") + `<div class="h2">Запас по дням (в работе)</div>`;
+  const groups = taraGroups(list, (m) => m.pod_razn_raznica);
+  return `<div class="h2">Под разнарядки (надо вытарить)${bad ? " · не хватает " + bad : ""}</div>` + groups.map(({ k, l }) =>
+    `<div class="card shg"><div class="shh"><span class="m"><span class="n">${esc(k.replace(/^~/, ""))}</span><span class="d num">нужно ${N(l[0].pod_razn_nuzhno)} ${esc(l[0].ed)}</span></span></div>
+    ${l.map((m) => { const r = m.pod_razn_raznica, nm = (m.pod_razn_vmeste || [m.name]).join(" + ");
+      return `<button class="shr" data-go="#tara/${encodeURIComponent(m.key)}" style="width:100%;text-align:left;align-items:flex-start">
+        <span class="m"><span class="n2">${esc(nm)}</span><span class="d num">${esc(m.vid)} · есть ${N(m.pod_razn_ostatok)} ${esc(m.ed)}</span></span>
+        <span class="badge ${r < 0 ? "b-bad" : "b-ok"} num" style="align-self:center;white-space:nowrap">${r < 0 ? "не хватает " + N(-r) : "излишек " + N(r)}</span></button>`; }).join("")}</div>`).join("") +
+    `<div class="h2">Запас по дням (в работе)</div>`;
+}
+function taraWork(list) {
+  return taraGroups(list, (m) => (m.hvatit_dney == null ? 1e9 : m.hvatit_dney)).map(({ k, l }) =>
+    `<div class="card shg"><div class="shh"><span class="m"><span class="n">${esc(k.replace(/^~/, ""))}</span></span></div>
+    ${l.map((m) => `<button class="shr" data-go="#tara/${encodeURIComponent(m.key)}" style="width:100%;text-align:left;align-items:flex-start">
+      <span class="m"><span class="n2">${esc(m.name)}</span><span class="d num">${N(m.ostatok)} ${esc(m.ed)}${m.rashod_v_sutki ? " · расход ~" + N(m.rashod_v_sutki) + "/сут" : ""}</span></span>
+      <span class="badge ${daysCls(m.hvatit_dney)} num" style="align-self:center;white-space:nowrap">${daysTxt(m.hvatit_dney)}</span></button>`).join("")}</div>`).join("");
 }
 
 function viewTaraAll() {
