@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.3.1";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -377,9 +377,10 @@ function taraPodRazn() {
   const groups = taraGroups(list, (m) => m.pod_razn_raznica);
   return `<div class="h2">Под разнарядки (надо вытарить)${bad ? " · не хватает " + bad : ""}</div>` + groups.map(({ k, l }) =>
     `<div class="card shg"><div class="shh"><span class="m"><span class="n">${esc(k.replace(/^~/, ""))}</span><span class="d num">нужно ${N(l[0].pod_razn_nuzhno)} ${esc(l[0].ed)}</span></span></div>
-    ${l.map((m) => { const r = m.pod_razn_raznica, nm = (m.pod_razn_vmeste || [m.name]).join(" + ");
+    ${l.map((m) => { const r = m.pod_razn_raznica, vm = m.pod_razn_vmeste || [m.name];
+      const nm = vm.length > 1 ? (m.vid === "этикетка" ? "Этикетки" : m.vid === "пакет" ? "Пакеты" : "Мешки") + " · все партии (" + vm.length + ")" : vm[0];
       return `<button class="shr" data-go="#tara/${encodeURIComponent(m.key)}" style="width:100%;text-align:left;align-items:flex-start">
-        <span class="m"><span class="n2">${esc(nm)}</span><span class="d num">${esc(m.vid)} · есть ${N(m.pod_razn_ostatok)} ${esc(m.ed)}</span></span>
+        <span class="m"><span class="n2">${esc(nm)}</span>${vm.length > 1 ? `<span class="d">${esc(vm.join("; "))}</span>` : ""}<span class="d num">${esc(m.vid)} · есть ${N(m.pod_razn_ostatok)} ${esc(m.ed)}</span></span>
         <span class="badge ${r < 0 ? "b-bad" : "b-ok"} num" style="align-self:center;white-space:nowrap">${r < 0 ? "не хватает " + N(-r) : "излишек " + N(r)}</span></button>`; }).join("")}</div>`).join("") +
     `<div class="h2">Запас по дням (в работе)</div>`;
 }
