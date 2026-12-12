@@ -1,5 +1,5 @@
 // Офлайн-работа: всё приложение лежит в кэше телефона. Данные — отдельно, в памяти браузера.
-const VERSION = "spr-v2.4.0";
+const VERSION = "spr-v2.4.1";
 const FILES = [
   "./", "./index.html", "./app.js", "./staff.js", "./vyr.js", "./gsm.js", "./sync.js", "./req.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-180.png",
@@ -39,6 +39,8 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (e.request.method !== "GET") return;
+  // запросы к Google (автообновление, заявки) — напрямую в сеть, без кэша: иначе при сбое сети вместо ответа приходит index.html
+  if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).catch(() => caches.match("./index.html")))
   );

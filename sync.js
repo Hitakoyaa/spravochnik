@@ -11,8 +11,16 @@ function syncSave() { try { if (SYNC) localStorage.setItem(LS_SYNC, JSON.stringi
 function b64u(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return s; }
 function bytesB64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
 
+/* запрос с ограничением по времени: при слабой связи не висим минутами */
+async function fetchT(url, opts, ms) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 25000);
+  try { return await fetch(url, Object.assign({}, opts || {}, { signal: ctl.signal })); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "нет связи — сервер не ответил за " + Math.round((ms || 25000) / 1000) + " с" : "нет связи (" + e.message + ")"); }
+  finally { clearTimeout(t); }
+}
+
 async function syncFetch(a) {
-  const r = await fetch(SYNC.u + (SYNC.u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(SYNC.k) + "&a=" + a, { cache: "no-store" });
+  const r = await fetchT(SYNC.u + (SYNC.u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(SYNC.k) + "&a=" + a, { cache: "no-store" }, a === "get" ? 90000 : 25000);
   const t = await r.text();
   if (t.trim().startsWith("<")) throw new Error("скрипт не отвечает (нужен доступ «Все» в развертывании)");
   return t;
@@ -49,17 +57,23 @@ async function syncNow(quiet) {
     if (!t.startsWith("OK:")) throw new Error(t.slice(0, 120));
     const zip = await syncDecrypt(JSON.parse(t.slice(3)));
     if (!zip) { SYNC.ek = SYNC.mk = null; syncSave(); syncMsg = "PIN сменился — введите заново"; toast("Автообновление: PIN на ПК сменился — введите его заново в «Ещё → Загрузить данные»"); return; }
-    const res = await loadArchive(new File([zip], "Urozhai_dannye_" + (meta.data_na_utro || "") + ".zip"), false);
-    if (res.older) { syncMsg = "на Диске архив старше текущих данных"; return; }
-    res.d.fileName = "автообновления";
-    saveData(res.d);
-    syncMsg = "обновлено · собрано " + meta.sobrano;
-    toast("Данные обновлены: на " + res.d.meta.data_na_utro);
-    render();
+    await syncApply(meta, zip);
   } catch (e) {
     syncMsg = "ошибка: " + e.message;
     if (!quiet) toast("Автообновление: " + e.message);
   } finally { syncBusy = false; }
+}
+
+/* загрузить расшифрованный архив в приложение */
+async function syncApply(meta, zip) {
+  if (DATA && DATA.meta.sobrano === meta.sobrano) { syncMsg = "данные свежие · собрано " + meta.sobrano; return; }
+  const res = await loadArchive(new File([zip], "Urozhai_dannye_" + (meta.data_na_utro || "") + ".zip"), false);
+  if (res.older) { syncMsg = "на Диске архив старше текущих данных"; return; }
+  res.d.fileName = "автообновления";
+  await saveData(res.d);
+  syncMsg = "обновлено · собрано " + meta.sobrano;
+  toast("Данные обновлены: на " + res.d.meta.data_na_utro);
+  render();
 }
 
 /* ссылка из Telegram: …/#setup=<base64> — запоминаем адрес и ключ, дальше просим PIN */
@@ -107,10 +121,11 @@ document.addEventListener("click", async (e) => {
       if (!meta.salt) { err.textContent = "На Диске пока нет архива — соберите на ПК и попробуйте снова"; return; }
       Object.assign(SYNC, await syncDerive(pin, meta));
       const t = await syncFetch("get");
-      const ok = t.startsWith("OK:") && (await syncDecrypt(JSON.parse(t.slice(3))));
-      if (!ok) { SYNC.ek = SYNC.mk = null; err.textContent = "Неверный PIN"; return; }
+      const zip = t.startsWith("OK:") && (await syncDecrypt(JSON.parse(t.slice(3))));
+      if (!zip) { SYNC.ek = SYNC.mk = null; err.textContent = "Неверный PIN"; return; }
       syncSave();
-      await syncNow(false);
+      err.textContent = "Загружаю данные…";
+      await syncApply(meta, zip);   // архив уже скачан — второй раз не качаем
       render();
     } catch (x) { err.textContent = "Не получилось: " + x.message; }
   }

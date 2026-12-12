@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "2.4.1";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -9,7 +9,8 @@ const LS_SET = "spr_settings_v1";
 function lsGet(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
-let DATA = lsGet(LS_DATA, null);
+let DATA = null;       // данные архива — в IndexedDB (раньше — localStorage; переносятся при первом запуске)
+let READY = false;
 let SET = Object.assign({ theme: "auto", porog: 15 }, lsGet(LS_SET, {}));
 let Q = "";            // строка поиска
 let lastRoute = "";
@@ -111,10 +112,22 @@ async function loadArchive(file, force) {
   return { d };
 }
 
-function saveData(d) {
+/* данные — в IndexedDB (места намного больше, чем в localStorage); если IndexedDB недоступна — как раньше, localStorage */
+async function dataInit() {
+  try {
+    const v = await idbGet("data");
+    if (v) { DATA = v; try { localStorage.removeItem(LS_DATA); } catch (e) { /* */ } return; }
+    const old = lsGet(LS_DATA, null);
+    if (old) { DATA = old; if (await idbSet("data", old)) { try { localStorage.removeItem(LS_DATA); } catch (e) { /* */ } } }
+  } catch (e) { DATA = lsGet(LS_DATA, null); }
+}
+async function saveData(d) {
   DATA = d;
   zpLock();
-  if (!lsSet(LS_DATA, d)) toast("Не удалось сохранить данные в памяти телефона");
+  let ok = false;
+  try { ok = await idbSet("data", d); } catch (e) { ok = false; }
+  if (ok) { try { localStorage.removeItem(LS_DATA); } catch (e) { /* */ } }
+  else if (!lsSet(LS_DATA, d)) toast("Не удалось сохранить данные в памяти телефона");
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ }
 }
 
@@ -683,6 +696,7 @@ function viewSettings() {
 
 /* ───────── отрисовка ───────── */
 function render(mainOnly) {
+  if (!READY) return;
   const r = route();
   const key = r.a + "/" + r.b.split("/")[0];
   if (key !== lastRoute) { Q = ""; lastRoute = key; }
@@ -749,9 +763,9 @@ document.addEventListener("click", async (e) => {
   else if (a === "clearq") { Q = ""; rerenderKeepFocus(); }
   else if (a === "back") { if (history.length > 1) history.back(); else go("#home"); }
   else if (a === "pick") { document.getElementById("file").click(); }
-  else if (a === "force") { if (pending) { saveData(pending); pending = null; toast("Загружено"); go("#home"); } }
+  else if (a === "force") { if (pending) { await saveData(pending); pending = null; toast("Загружено"); go("#home"); } }
   else if (a === "wipe") {
-    if (b.dataset.sure) { try { localStorage.removeItem(LS_DATA); } catch (er) { /* */ } DATA = null; zpLock(); toast("Данные удалены"); go("#home"); }
+    if (b.dataset.sure) { try { localStorage.removeItem(LS_DATA); } catch (er) { /* */ } try { await idbSet("data", null); } catch (er) { /* */ } DATA = null; zpLock(); toast("Данные удалены"); go("#home"); }
     else { b.dataset.sure = "1"; b.textContent = "Точно удалить? Нажмите ещё раз"; }
   }
 });
@@ -797,7 +811,7 @@ async function handleArchive(f) {
         <button class="btn sec" style="margin-top:8px;height:44px" data-act="force">Всё равно загрузить</button></span></div>`);
       return;
     }
-    saveData(res.d);
+    await saveData(res.d);
     const w = (res.d.meta.preduprezhdeniya || []).length;
     toast("Загружено: данные на " + res.d.meta.data_na_utro + (w ? " · предупреждений: " + w : ""));
     go("#home");
@@ -813,9 +827,12 @@ if (window.matchMedia) {
 applyTheme();
 syncTakeSetup();
 zTakeSetup();
-if (location.hash === "#share") takeShared(); else render();
-zInit().then(() => zSync(true));
-setTimeout(() => syncNow(true), 800);
+dataInit().finally(() => {
+  READY = true;
+  if (location.hash === "#share") takeShared(); else render();
+  zInit().then(() => zSync(true));
+  setTimeout(() => syncNow(true), 800);
+});
 
 if ("serviceWorker" in navigator) {
   // при выходе новой версии — один раз перезагрузиться, чтобы сразу открылась она

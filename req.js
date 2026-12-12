@@ -14,12 +14,16 @@ const zOpen = new Set();
 function zSave() { zlsSet(LS_ZS, ZS); zlsSet(LS_ZQ, ZQ); }
 
 /* ───────── память телефона (IndexedDB — журнал большой для localStorage) ───────── */
+let zdbP = null;     // база открывается один раз
 function zdb() {
-  return new Promise((res, rej) => {
+  if (zdbP) return zdbP;
+  zdbP = new Promise((res, rej) => {
     const r = indexedDB.open("spr", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("kv");
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const db = r.result; db.onclose = () => { zdbP = null; }; res(db); };
+    r.onerror = () => { zdbP = null; rej(r.error); };
   });
+  return zdbP;
 }
 async function idbGet(k) { const db = await zdb(); return new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); }
 async function idbSet(k, v) { const db = await zdb(); return new Promise((res) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); }); }
@@ -105,14 +109,14 @@ async function zSeal(obj, k) {
 
 /* ───────── обмен со скриптом ───────── */
 async function zGet(a, extra) {
-  const r = await fetch(ZS.u + (ZS.u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(ZS.k) + "&a=" + a + (extra || ""), { cache: "no-store" });
+  const r = await fetchT(ZS.u + (ZS.u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(ZS.k) + "&a=" + a + (extra || ""), { cache: "no-store" }, a === "data" ? 90000 : 25000);
   const t = await r.text();
   if (t.trim().startsWith("<")) throw new Error("скрипт заявок не отвечает");
   if (t.startsWith("ERR")) throw new Error("скрипт: " + t);
   return t;
 }
 async function zPost(body) {
-  const r = await fetch(ZS.u, { method: "POST", body: JSON.stringify(Object.assign({ k: ZS.k }, body)), headers: { "Content-Type": "text/plain;charset=utf-8" } });
+  const r = await fetchT(ZS.u, { method: "POST", body: JSON.stringify(Object.assign({ k: ZS.k }, body)), headers: { "Content-Type": "text/plain;charset=utf-8" } });
   const t = (await r.text()).trim();
   if (t !== "OK") throw new Error("скрипт: " + t.slice(0, 80));
 }
