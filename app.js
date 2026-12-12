@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.3.2";
+const APP_VERSION = "2.4.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -154,7 +154,7 @@ function route() {
 }
 window.addEventListener("hashchange", () => {
   if (location.hash === "#share") { takeShared(); return; }
-  if (syncTakeSetup()) { render(); return; }
+  if (syncTakeSetup() || zTakeSetup()) { render(); return; }
   const s = !navFwd && SAVED[location.hash || "#home"];
   navFwd = false;
   if (s) pendingQ = s.q;
@@ -167,7 +167,7 @@ const TABS = [
   { id: "stock", label: "Остатки", ic: I.stock, h: "#stock/all", act: ["stock", "item", "zerno", "tara", "taraall"] },
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
-  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req"] },
+  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg"] },
   { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat"] }
 ];
 
@@ -620,7 +620,7 @@ function viewMore() {
   return {
     top: backbar("Справочник экономиста", "Ещё"),
     main: items.map((i) => `<button class="row" data-go="${i.h}"><span class="m"><span class="n">${i.t}</span><span class="d">${esc(i.s)}</span></span>${I.chev}</button>`).join("") +
-      `<div class="note">Тарифы, заметки, заявки — следующие шаги. Версия приложения ${APP_VERSION}.</div>`
+      `<div class="note">Тарифы и заметки — следующие шаги. Версия приложения ${APP_VERSION}.</div>`
   };
 }
 
@@ -700,7 +700,9 @@ function render(mainOnly) {
     case "staff": v = viewStaff(r.b); break;
     case "emp": v = viewEmp(r.b); break;
     case "dep": v = viewDep(r.b); break;
-    case "req": v = viewSoon("Заявки", "этап 3", "Заявки на закуп и оплату из реестра Word, поиск по позиции и поставщику."); break;
+    case "req": v = viewReq(r.b); break;
+    case "rq": v = viewRq(r.b); break;
+    case "prg": v = viewPrg(r.b); break;
     case "more": v = viewMore(); break;
     case "load": v = viewLoad(); break;
     case "about": v = viewAbout(); break;
@@ -810,7 +812,9 @@ if (window.matchMedia) {
 
 applyTheme();
 syncTakeSetup();
+zTakeSetup();
 if (location.hash === "#share") takeShared(); else render();
+zInit().then(() => zSync(true));
 setTimeout(() => syncNow(true), 800);
 
 if ("serviceWorker" in navigator) {
