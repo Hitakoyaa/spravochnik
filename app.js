@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.4.1";
+const APP_VERSION = "2.5.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -180,7 +180,7 @@ const TABS = [
   { id: "stock", label: "Остатки", ic: I.stock, h: "#stock/all", act: ["stock", "item", "zerno", "tara", "taraall"] },
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
-  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg"] },
+  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
   { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat"] }
 ];
 
@@ -717,6 +717,7 @@ function render(mainOnly) {
     case "req": v = viewReq(r.b); break;
     case "rq": v = viewRq(r.b); break;
     case "prg": v = viewPrg(r.b); break;
+    case "rnew": v = viewRnew(r.b); break;
     case "more": v = viewMore(); break;
     case "load": v = viewLoad(); break;
     case "about": v = viewAbout(); break;
