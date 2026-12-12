@@ -54,7 +54,14 @@ function zPrepare(raw) {
   posts.forEach((x) => { x.k = zkey(x.name); x.ks = zkey(x.sup); });
   const byId = {}; recs.forEach((r) => { byId[r.id] = r; });
   const groups = {}; posts.forEach((x) => { (groups[x.g] = groups[x.g] || []).push(x); });
-  return { made: raw.made, recs, posts, byId, groups, gkeys: Object.keys(groups), lists: raw.lists || { banks: [], units: [], isp: [] } };
+  // справочники формы: с ПК; если ПК их ещё не прислал (старая версия программы) — из прошлых заявок
+  const L = raw.lists || {}, uq = (a) => [...new Set(a.filter(Boolean))];
+  const lists = {
+    banks: (L.banks && L.banks.length) ? L.banks : uq(recs.filter((r) => r.t === "Оплата").map((r) => r.bank.replace(/^комиссия\s*/i, ""))).sort(),
+    units: (L.units && L.units.length) ? L.units : ["Шт.", "Кг.", "т", "м", "М2", "л", "компл.", "пара", "упак.", "рулон"],
+    isp: L.isp || []
+  };
+  return { made: raw.made, recs, posts, byId, groups, gkeys: Object.keys(groups), lists };
 }
 async function zInit() {
   try {
@@ -511,6 +518,9 @@ function zFormFrom(r) {
     let its = r.items.map((it) => ({ name: zQuotes(it[0]), sum: it[1] == null ? "" : String(it[1]) }));
     if (its.length > 1 && !its[0].sum) its = its.slice(1);
     f.recipient = zQuotes(r.who);
+    // «ТОО «Универсал» - предоплата 50%» → получатель и пометка отдельно, как на ПК
+    const mm = /^(.*?[»"”](?:\s*\((?:ИИН|БИН)[^)]*\))?)\s*[-–—]\s*(.+)$/.exec(f.recipient);
+    if (mm) { f.recipient = mm[1].trim(); f.note = mm[2].trim(); }
     its.forEach((it) => { if (f.recipient && it.name.startsWith(f.recipient)) it.name = it.name.slice(f.recipient.length).replace(/^[\s\-–—:,;]+/, ""); });
     f.items = its.length ? its : [zEmptyItem("Оплата")];
     const bk = ZD.lists.banks.find((b) => zkey(b).replace(/ /g, "") === zkey(r.bank).replace(/ /g, ""));
