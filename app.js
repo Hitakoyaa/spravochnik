@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.5.4";
+const APP_VERSION = "2.5.5";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -151,29 +151,72 @@ function daysCls(d) { if (d == null) return "b-mute"; if (d < 7) return "b-bad";
 function daysTxt(d) { return d == null ? "нет расхода" : "~" + nf0.format(Math.floor(d)) + " " + plural(Math.floor(d), "день", "дня", "дней"); }
 
 /* ───────── навигация ───────── */
-/* позиция списка: уходя вперёд, запоминаем прокрутку и поиск; по «Назад» — возвращаем */
+/* «Назад» как в обычном приложении:
+   — вкладки нижнего меню и чипы-фильтры не копят историю (меняют текущую запись);
+   — переход во вкладку возвращает историю к Главной: Главная → вкладка → карточки;
+   — «Назад» из карточки — к списку, из вкладки — на Главную, с Главной — выход. */
 const SAVED = {};
-let navFwd = false, pendingQ = null;
+const ROOTS = ["home", "stock", "razn", "staff", "req", "more"];
+let navFwd = false, pendingQ = null, pendingPush = null, lastNav = "";
+function depth() { return (history.state && history.state.d) || 1; }
+function routeOf(h) { const a = decodeURIComponent(String(h || "").replace(/^#\/?/, "")).split("/")[0] || "home"; return a; }
+function tabOf(a) { const t = TABS.find((x) => x.act.includes(a)); return t ? t.id : null; }
+function saveScroll() { SAVED[location.hash || "#home"] = { y: document.getElementById("main").scrollTop, q: Q }; }
+function showNow(fresh) {
+  lastNav = location.href + "|" + depth();
+  render();
+  document.getElementById("main").scrollTop = fresh ? 0 : 0;
+}
 function go(h) {
   if (location.hash === h) { render(); return; }
-  SAVED[location.hash || "#home"] = { y: document.getElementById("main").scrollTop, q: Q };
-  navFwd = true;
-  location.hash = h;
+  const to = routeOf(h), cur = routeOf(location.hash);
+  saveScroll();
+  if (ROOTS.includes(to)) {
+    if (tabOf(to) === tabOf(cur) && ROOTS.includes(cur)) {            // чип/вкладка внутри того же раздела
+      history.replaceState({ d: depth() }, "", h); showNow(true); return;
+    }
+    if (depth() > 1) {                                                // сначала вернуться к Главной
+      pendingPush = to === "home" ? null : h;
+      navFwd = true;
+      history.go(-(depth() - 1));
+      return;
+    }
+    if (to === "home") { history.replaceState({ d: 1 }, "", h); showNow(true); return; }
+    history.pushState({ d: 2 }, "", h); showNow(true); return;
+  }
+  history.pushState({ d: depth() + 1 }, "", h); showNow(true);        // карточка — новая запись
 }
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   const [a, ...rest] = h.split("/");
   return { a: a || "home", b: rest.join("/") };
 }
-window.addEventListener("hashchange", () => {
+function onNav() {
+  const k = location.href + "|" + depth();
+  if (k === lastNav) return;
+  lastNav = k;
   if (location.hash === "#share") { takeShared(); return; }
   if (syncTakeSetup() || zTakeSetup()) { render(); return; }
+  if (pendingPush) {                                                  // мы на Главной — теперь во вкладку
+    const h = pendingPush; pendingPush = null; navFwd = false;
+    history.pushState({ d: 2 }, "", h); showNow(true); return;
+  }
   const s = !navFwd && SAVED[location.hash || "#home"];
   navFwd = false;
   if (s) pendingQ = s.q;
   render();
   document.getElementById("main").scrollTop = s ? s.y : 0;
-});
+}
+window.addEventListener("popstate", onNav);
+window.addEventListener("hashchange", onNav);
+/* при запуске: под текущей страницей всегда лежит Главная */
+function navInit() {
+  if (history.state && history.state.d) return;
+  const h = location.hash || "#home";
+  history.replaceState({ d: 1 }, "", "#home");
+  if (routeOf(h) !== "home") history.pushState({ d: 2 }, "", h);
+  lastNav = location.href + "|" + depth();
+}
 
 const TABS = [
   { id: "home", label: "Главная", ic: I.home, h: "#home", act: ["home", "vyr", "vyrd"] },
@@ -762,7 +805,7 @@ document.addEventListener("click", async (e) => {
   if (a === "theme") { SET.theme = isDark() ? "light" : "dark"; lsSet(LS_SET, SET); applyTheme(); render(); }
 
   else if (a === "clearq") { Q = ""; rerenderKeepFocus(); }
-  else if (a === "back") { if (history.length > 1) history.back(); else go("#home"); }
+  else if (a === "back") { if (depth() > 1) history.back(); else go("#home"); }
   else if (a === "pick") { document.getElementById("file").click(); }
   else if (a === "force") { if (pending) { await saveData(pending); pending = null; toast("Загружено"); go("#home"); } }
   else if (a === "wipe") {
@@ -830,7 +873,7 @@ syncTakeSetup();
 zTakeSetup();
 dataInit().finally(() => {
   READY = true;
-  if (location.hash === "#share") takeShared(); else render();
+  if (location.hash === "#share") takeShared(); else { navInit(); render(); }
   zInit().then(() => zSync(true));
   setTimeout(() => syncNow(true), 800);
 });
