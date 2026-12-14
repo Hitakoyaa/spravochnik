@@ -59,7 +59,8 @@ function zPrepare(raw) {
   const lists = {
     banks: (L.banks && L.banks.length) ? L.banks : uq(recs.filter((r) => r.t === "Оплата").map((r) => r.bank.replace(/^комиссия\s*/i, ""))).sort(),
     units: (L.units && L.units.length) ? L.units : ["Шт.", "Кг.", "т", "м", "М2", "л", "компл.", "пара", "упак.", "рулон"],
-    isp: L.isp || []
+    isp: L.isp || [],
+    signers: L.signers || {}
   };
   return { made: raw.made, recs, posts, byId, groups, gkeys: Object.keys(groups), lists };
 }
@@ -583,9 +584,10 @@ function viewRnew(b) {
   });
   h += `<button class="btn sec" data-z="addrow">＋ строка</button>`;
   if (k === "Оплата") h += `<div class="note" id="ztotal" style="font-size:15px;font-weight:800;color:var(--text);text-align:right">${zTotalTxt()}</div>`;
+  h += zSignBlock(k);
   h += `<div class="h2">После создания</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-z="fout" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-z="fout" data-v="word">📄 Word на телефон</button></div>
     <div class="note">${f.out === "print" ? "ПК создаст заявку (номер, Word, реестр) и сразу распечатает на своём принтере." : "ПК создаст заявку и пришлёт файл Word — его можно отправить в WhatsApp или на почту."}
-    Выполнится, когда «Рабочая среда» на ПК на связи (раз в минуту).</div>
+    Выполняется через несколько секунд, если «Рабочая среда» на ПК открыта.</div>
     <button class="btn" data-z="submit">Создать заявку</button>
     <button class="btn sec" data-z="fclear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`;
   return { top, main: lists + h };
@@ -593,10 +595,12 @@ function viewRnew(b) {
 function zTotalTxt() { if (!ZF || ZF.kind !== "Оплата") return ""; const s = ZF.items.reduce((a, it) => a + (zNum(it.sum) || 0), 0); return s ? "Итого: " + N(s) + " ₸" : ""; }
 
 function zMyBlock() {
-  const my = ZMY.slice(-5).reverse();
+  const my = ZMY.filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
-    const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>` : `<span class="badge b-ok">№ ${m.num || "—"}</span>`;
+    const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
+    const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>`
+      : (m.num && ZD.byId[rid] ? `<button class="badge b-ok" style="height:30px" data-go="#rq/${encodeURIComponent(rid)}">№ ${m.num} ›</button>` : `<span class="badge b-ok">№ ${m.num || "—"}</span>`);
     let share = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
     if (m.state === "err") share += `<span style="display:flex;gap:8px;margin-top:8px">${m.c ? `<button class="btn sec" style="height:40px;flex:2" data-z="resend" data-v="${m.id}">↻ Отправить ещё раз</button>` : ""}
       <button class="btn sec" style="height:40px;flex:1;background:var(--surface2);color:var(--muted)" data-z="mydel" data-v="${m.id}">Убрать</button></span>`;
@@ -616,6 +620,7 @@ async function zSubmit() {
   }
   if ((k === "Закуп" || k === "Технопарк") && !f.purpose.trim()) { toast("Укажите, для чего"); return; }
   const data = { items };
+  data.signers = zSigners(k).filter((x) => x["ставить"]).map((x) => [x["должность"], x["фио"]]);
   if (k === "Оплата") Object.assign(data, { recipient: f.recipient, note: f.note, bank: f.bank, accounts: f.accounts || 1, form: f.form });
   else if (k !== "ГСМ") Object.assign(data, { purpose: f.purpose, isp: f.isp });
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -677,4 +682,74 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const t = e.target;
   if (ZF && t.dataset && t.dataset.zf && t.tagName === "SELECT") { ZF[t.dataset.zf] = t.value; zSaveForm(); }
+});
+
+
+/* ───────── подписи (как «Подписи» и «Изменить список» на ПК) ───────── */
+const LS_ZSG = "spr_zsign_v1";
+let ZSG = zls(LS_ZSG, {});            // {группа: {list, at}} — изменено на телефоне, ПК ещё не прислал новое
+let ZSE = null;                       // список в режиме «Изменить»: {grp, list}
+function zGrp(kind) { return kind === "ГСМ" ? "Оплата" : kind; }
+function zSigners(kind) {
+  const grp = zGrp(kind), fromPc = (ZD.lists.signers || {})[grp] || [], loc = ZSG[grp];
+  if (loc) {
+    if (JSON.stringify(loc.list) === JSON.stringify(fromPc) || Date.now() - loc.at > 15 * 60000) { delete ZSG[grp]; zlsSet(LS_ZSG, ZSG); }
+    else return loc.list;
+  }
+  return fromPc;
+}
+function zSignSend(grp, list) {
+  ZSG[grp] = { list, at: Date.now() }; zlsSet(LS_ZSG, ZSG);
+  ZQ = ZQ.filter((c) => !(c.c.t === "signers" && c.c.grp === grp && !c.sent));
+  ZQ.push({ id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), c: { t: "signers", grp, list }, at: Date.now(), sent: false });
+  zSave(); zSync(true);
+}
+function zSignBlock(kind) {
+  const grp = zGrp(kind);
+  let h = `<div class="h2">Подписи</div><div class="card zform">`;
+  if (ZSE && ZSE.grp === grp) {
+    h += ZSE.list.map((x, i) => `<div style="display:flex;gap:6px;align-items:flex-end">
+        <label style="flex:3">Должность<input class="zin" data-zse="${i}:должность" value="${esc(x["должность"])}"></label>
+        <label style="flex:2">ФИО<input class="zin" data-zse="${i}:фио" value="${esc(x["фио"])}"></label>
+        <button class="badge b-bad" style="height:44px" data-z="sdel" data-v="${i}">✕</button></div>`).join("")
+      + `<button class="btn sec" style="height:42px" data-z="sadd">＋ подписант</button>
+        <span style="display:flex;gap:8px"><button class="btn" style="flex:2;height:44px" data-z="ssave">Сохранить</button>
+        <button class="btn sec" style="flex:1;height:44px;background:var(--surface2);color:var(--muted)" data-z="scancel">Отмена</button></span>
+        <div class="note" style="padding:0">Сохранится и на ПК — для всех заявок ${grp === "Оплата" ? "на деньги и ГСМ" : grp === "Закуп" ? "на закуп" : "на Технопарк"}.</div>`;
+  } else {
+    const list = zSigners(kind);
+    h += list.length ? list.map((x, i) => `<label style="flex-direction:row;align-items:center;gap:10px;font-size:14px;color:var(--text);font-weight:600">
+        <input type="checkbox" data-zs="${i}" ${x["ставить"] ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--accent)">
+        <span>${esc(x["должность"].replace(/:$/, "").replace("ТОО «Урожай»", "").trim())} — ${esc(x["фио"])}</span></label>`).join("")
+      : `<div class="note" style="padding:0">Как в последней заявке на ПК (список придёт с журналом).</div>`;
+    h += `<button class="btn sec" style="height:42px" data-z="sedit">✎ Изменить список</button>`;
+    if (ZSG[grp]) h += `<div class="note" style="padding:0">⏳ Изменение ждёт ПК.</div>`;
+  }
+  return h + `</div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-z]");
+  if (!b || !ZF) return;
+  const a = b.dataset.z, grp = zGrp(ZF.kind);
+  if (a === "sedit") ZSE = { grp, list: zSigners(ZF.kind).map((x) => Object.assign({}, x)) };
+  else if (a === "sadd" && ZSE) ZSE.list.push({ "должность": "", "фио": "", "ставить": true });
+  else if (a === "sdel" && ZSE) ZSE.list.splice(+b.dataset.v, 1);
+  else if (a === "scancel") ZSE = null;
+  else if (a === "ssave" && ZSE) {
+    const list = ZSE.list.filter((x) => (x["должность"] || x["фио"]).trim());
+    if (!list.length) { toast("Нужен хотя бы один подписант"); return; }
+    zSignSend(ZSE.grp, list); ZSE = null; toast("Подписи уйдут на ПК");
+  } else return;
+  e.stopPropagation(); render(true);
+}, true);
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset && t.dataset.zse && ZSE) { const [i, f] = t.dataset.zse.split(":"); if (ZSE.list[+i]) ZSE.list[+i][f] = t.value; }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset && t.dataset.zs != null && ZF) {
+    const list = zSigners(ZF.kind).map((x) => Object.assign({}, x));
+    if (list[+t.dataset.zs]) { list[+t.dataset.zs]["ставить"] = t.checked; zSignSend(zGrp(ZF.kind), list); }
+  }
 });
