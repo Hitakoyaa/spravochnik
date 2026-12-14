@@ -159,10 +159,12 @@ async function zSync(quiet) {
       if (gone.length) {
         const res = JSON.parse(await zGet("res", "&ids=" + gone.join(",")) || "{}");
         for (const id of gone) {
-          const x = res[id], my = ZMY.find((m) => m.id === id);
+          const x = res[id], my = ZMY.find((m) => m.id === id), cq = ZQ.find((c) => c.id === id);
+          // ответ ещё не дошёл (старая версия ПК отправляла его позже) — подождать до 5 минут
+          if (!x && my && cq && Date.now() - cq.at < 300000) { done.delete(id); continue; }
           if (x && !x.ok) toast("ПК не выполнил: " + x.msg);
           if (my) {
-            my.state = x ? (x.ok ? "done" : "err") : "done"; my.msg = x ? x.msg : "выполнено"; if (x && x.num) my.num = x.num;
+            my.state = x ? (x.ok ? "done" : "err") : "err"; my.msg = x ? x.msg : "ПК не прислал ответ — проверьте журнал заявок на ПК"; if (x && x.num) my.num = x.num;
             if (x && x.file) { await idbSet("zf:" + id, x.file); my.file = true; }
             if (x && x.ok) toast(x.msg);
           }
@@ -179,6 +181,8 @@ async function zSync(quiet) {
     if (!quiet) toast("Заявки: " + e.message);
   } finally {
     zBusy = false;
+    const fresh = ZQ.some((c) => c.c.t === "create" && Date.now() - c.at < 180000);
+    if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
     if ((changed || !quiet) && ["req", "rq", "prg"].includes(r.a)) render(true);
   }
@@ -593,7 +597,9 @@ function zMyBlock() {
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
     const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>` : `<span class="badge b-ok">№ ${m.num || "—"}</span>`;
-    const share = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
+    let share = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
+    if (m.state === "err") share += `<span style="display:flex;gap:8px;margin-top:8px">${m.c ? `<button class="btn sec" style="height:40px;flex:2" data-z="resend" data-v="${m.id}">↻ Отправить ещё раз</button>` : ""}
+      <button class="btn sec" style="height:40px;flex:1;background:var(--surface2);color:var(--muted)" data-z="mydel" data-v="${m.id}">Убрать</button></span>`;
     return `<div class="row" style="flex-direction:column;align-items:stretch;cursor:default"><span style="display:flex;gap:10px;align-items:center">
       <span class="m"><span class="d">${esc(ZT[m.kind] || m.kind)} · ${new Date(m.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${m.out === "word" ? "Word" : "печать на ПК"}</span>
       <span class="n" style="font-size:14px">${esc(m.title)}</span>${m.msg && m.state !== "wait" ? `<span class="d">${esc(m.msg)}</span>` : ""}</span><span class="r">${st}</span></span>${share}</div>`;
@@ -615,7 +621,7 @@ async function zSubmit() {
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const title = (k === "Оплата" ? (f.recipient || items[0].name) : k === "ГСМ" ? items[0].name : f.purpose + " — " + items[0].name).slice(0, 90);
   ZQ.push({ id, c: { t: "create", kind: k, data, out: f.out, copies: 1 }, at: Date.now(), sent: false });
-  ZMY.push({ id, kind: k, title, out: f.out, at: Date.now(), state: "wait" });
+  ZMY.push({ id, kind: k, title, out: f.out, at: Date.now(), state: "wait", c: { t: "create", kind: k, data, out: f.out, copies: 1 } });
   ZMY = ZMY.slice(-30);
   zlsSet(LS_ZMY, ZMY); zSave();
   ZF = null; try { localStorage.removeItem(LS_ZF); } catch (e) { /* */ }
@@ -649,6 +655,16 @@ document.addEventListener("click", (e) => {
   else if (a === "fclear") { ZF = zNewForm(ZF.kind); zSaveForm(); render(true); }
   else if (a === "submit") zSubmit();
   else if (a === "share") zShare(v);
+  else if (a === "resend") {
+    const m = ZMY.find((x) => x.id === v);
+    if (m && m.c) {
+      const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      ZQ.push({ id, c: m.c, at: Date.now(), sent: false });
+      Object.assign(m, { id, state: "wait", msg: "", at: Date.now() });
+      zlsSet(LS_ZMY, ZMY); zSave(); render(true); zSync(true); toast("Отправлено на ПК ещё раз");
+    }
+  }
+  else if (a === "mydel") { ZMY = ZMY.filter((x) => x.id !== v); zlsSet(LS_ZMY, ZMY); render(true); }
   else return;
   e.stopPropagation();
 }, true);
