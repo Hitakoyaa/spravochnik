@@ -8,6 +8,8 @@ function zls(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.
 function zlsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* */ } }
 let ZS = zls(LS_ZS, null);          // {u, k, ek?, mk?, dataVer, stVer, pc}
 let ZQ = zls(LS_ZQ, []);
+const LS_ZDEL = "spr_zdel_v1";
+let ZDEL = zls(LS_ZDEL, {});          // удалены на ПК, а журнал на телефоне ещё старый: {id: когда}
 const LS_ZMY = "spr_zmy_v1", LS_ZF = "spr_zform_v1";
 let ZMY = zls(LS_ZMY, []);            // заявки с телефона: [{id, kind, title, out, at, state, num, msg, file}]
 let ZF = zls(LS_ZF, null);            // черновик формы новой заявки            // команды, ещё не применённые на ПК: [{id, c, at, sent}]
@@ -53,6 +55,8 @@ function zPrepare(raw) {
   const posts = raw.posts.map((a) => ({ d: a[0], sup: S[a[1]], name: S[a[2]], tbl: a[3], unit: S[a[4]], q: a[5], p: a[6], s: a[7], g: S[a[8]], doc: a[9], mark: a[10] }));
   posts.forEach((x) => { x.k = zkey(x.name); x.ks = zkey(x.sup); });
   const byId = {}; recs.forEach((r) => { byId[r.id] = r; });
+  Object.keys(ZDEL).forEach((id) => { if (!byId[id] || Date.now() - ZDEL[id] > 864e5) delete ZDEL[id]; });
+  zlsSet(LS_ZDEL, ZDEL);
   const groups = {}; posts.forEach((x) => { (groups[x.g] = groups[x.g] || []).push(x); });
   // справочники формы: с ПК; если ПК их ещё не прислал (старая версия программы) — из прошлых заявок
   const L = raw.lists || {}, uq = (a) => [...new Set(a.filter(Boolean))];
@@ -164,6 +168,7 @@ async function zSync(quiet) {
           // ответ ещё не дошёл (старая версия ПК отправляла его позже) — подождать до 5 минут
           if (!x && my && cq && Date.now() - cq.at < 300000) { done.delete(id); continue; }
           if (x && !x.ok) toast("ПК не выполнил: " + x.msg);
+          if (x && x.ok && cq && cq.c.t === "delete") { toast(x.msg); ZDEL[cq.c.id] = Date.now(); zlsSet(LS_ZDEL, ZDEL); }
           if (my) {
             my.state = x ? (x.ok ? "done" : "err") : "err"; my.msg = x ? x.msg : "ПК не прислал ответ — проверьте журнал заявок на ПК"; if (x && x.num) my.num = x.num;
             if (x && x.file) { await idbSet("zf:" + id, x.file); my.file = true; }
@@ -182,7 +187,7 @@ async function zSync(quiet) {
     if (!quiet) toast("Заявки: " + e.message);
   } finally {
     zBusy = false;
-    const fresh = ZQ.some((c) => c.c.t === "create" && Date.now() - c.at < 180000);
+    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete") && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
     if ((changed || !quiet) && ["req", "rq", "prg"].includes(r.a)) render(true);
@@ -261,7 +266,9 @@ function viewReq(b) {
 
 function zJournal() {
   const ws = zwords(Q);
+  const del = new Set(ZQ.filter((c) => c.c.t === "delete").map((c) => c.c.id).concat(Object.keys(ZDEL)));
   const rows = ZD.recs.filter((r) => {
+    if (del.has(r.id)) return false;
     if (zKind !== "Все" && r.t !== zKind) return false;
     if (ws.length && !zhas(r.k, ws)) return false;
     if (zState !== "Все") {
@@ -317,6 +324,11 @@ function viewRq(id) {
   if (rel.length) h += `<div class="h2">Похожие поступления по 1С</div>` + rel.map((x) => `<div class="row" style="cursor:default"><span class="m"><span class="d">${zRu(x.d)} · ${esc(x.sup)}</span><span class="n" style="font-size:13.5px">${esc(x.name)}</span></span>
       <span class="r"><span class="rv num" style="font-size:14px">${zPrice(x.p)}</span><span class="d" style="font-size:11.5px;color:var(--muted)">${zQty(x.q)} ${esc(x.unit)}</span></span></div>`).join("");
   h = `<button class="btn sec" data-go="#rnew/${encodeURIComponent(r.id)}">↻ Повторить эту заявку</button>` + h;
+  if (+r.d.slice(0, 4) === new Date().getFullYear()) {
+    const pend = ZQ.some((c) => c.c.t === "delete" && c.c.id === r.id);
+    h += pend ? `<div class="note">⏳ Удаление ждёт ПК.</div>`
+      : `<button class="btn sec" style="background:var(--surface2);color:var(--bad)" data-z="rdel" data-v="${esc(r.id)}">🗑 Удалить заявку</button>`;
+  }
   return { top: backbar("Заявка · " + (ZT[r.t] || r.t), "№ " + r.n + " от " + zRu(r.d)), main: h };
 }
 
@@ -753,3 +765,14 @@ document.addEventListener("change", (e) => {
     if (list[+t.dataset.zs]) { list[+t.dataset.zs]["ставить"] = t.checked; zSignSend(zGrp(ZF.kind), list); }
   }
 });
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest('[data-z="rdel"]');
+  if (!b) return;
+  e.stopPropagation();
+  const r = ZD && ZD.byId[b.dataset.v];
+  if (!r) return;
+  if (!confirm(`Удалить заявку № ${r.n} от ${zRu(r.d)}?\n\n${(r.who + " " + r.what).slice(0, 120)}\n\nОна будет удалена из файла Word и реестра на ПК (копия файлов сохранится).`)) return;
+  ZQ.push({ id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), c: { t: "delete", id: r.id }, at: Date.now(), sent: false });
+  zSave(); toast("Удаление отправлено на ПК"); go("#req"); zSync(true);
+}, true);
