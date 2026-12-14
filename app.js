@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.5.5";
+const APP_VERSION = "2.5.6";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -184,7 +184,14 @@ function go(h) {
     if (to === "home") { history.replaceState({ d: 1 }, "", h); showNow(true); return; }
     history.pushState({ d: 2 }, "", h); showNow(true); return;
   }
-  history.pushState({ d: depth() + 1 }, "", h); showNow(true);        // карточка — новая запись
+  /* карточка: из списка — новая запись; из карточки в карточку — одна вложенная, дальше заменяем,
+     а ссылка на предыдущую карточку — просто шаг назад (без «туда-сюда») */
+  const st = history.state || {};
+  if (!ROOTS.includes(cur)) {
+    if (st.p === h) { navFwd = false; history.back(); return; }
+    if (depth() >= 4) { history.replaceState({ d: depth(), p: st.p }, "", h); showNow(true); return; }
+  }
+  history.pushState({ d: depth() + 1, p: location.hash }, "", h); showNow(true);
 }
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
