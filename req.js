@@ -583,8 +583,11 @@ function viewRnew(b) {
   }
   h += `</div><div class="h2">Строки</div>`;
   f.items.forEach((it, i) => {
+    const n = f.items.length;
     h += `<div class="card zform"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${i + 1}</b>
-      <button class="badge b-bad" data-z="delrow" data-v="${i}" style="height:28px">убрать</button></div>
+      ${n > 1 ? `<button class="badge b-mute" data-z="uprow" data-v="${i}" style="height:32px;min-width:40px;font-size:15px" ${i ? "" : "disabled"} aria-label="Выше">▲</button>
+      <button class="badge b-mute" data-z="downrow" data-v="${i}" style="height:32px;min-width:40px;font-size:15px" ${i < n - 1 ? "" : "disabled"} aria-label="Ниже">▼</button>` : ""}
+      <button class="badge b-bad" data-z="delrow" data-v="${i}" style="height:32px">убрать</button></div>
       <label>Наименование<textarea class="zin" rows="2" data-zfi="${i}:name" placeholder="${k === "Оплата" ? "за что платим" : "наименование"}">${esc(it.name)}</textarea></label>`;
     if (k === "Оплата") h += `<label>Сумма, тенге<input class="zin num" data-zfi="${i}:sum" value="${esc(it.sum)}" inputmode="decimal" placeholder="0"></label>`;
     else if (k === "ГСМ") h += `<label>Кол-во<input class="zin" data-zfi="${i}:qty" value="${esc(it.qty)}" placeholder="500 л"></label>`;
@@ -668,6 +671,12 @@ document.addEventListener("click", (e) => {
   else if (a === "fkind") { if (ZF.kind !== v) { const keep = ZF; ZF = zNewForm(v); ZF.out = keep.out; zSaveForm(); render(true); } }
   else if (a === "fout") { ZF.out = v; zSaveForm(); render(true); }
   else if (a === "addrow") { ZF.items.push(zEmptyItem(ZF.kind)); zSaveForm(); render(true); }
+  else if (a === "uprow" || a === "downrow") {
+    const i = +v, j = i + (a === "uprow" ? -1 : 1);
+    if (j < 0 || j >= ZF.items.length) return;
+    [ZF.items[i], ZF.items[j]] = [ZF.items[j], ZF.items[i]];
+    zSaveForm(); render(true);
+  }
   else if (a === "delrow") { ZF.items.splice(+v, 1); if (!ZF.items.length) ZF.items.push(zEmptyItem(ZF.kind)); zSaveForm(); render(true); }
   else if (a === "fclear") { ZF = zNewForm(ZF.kind); zSaveForm(); render(true); }
   else if (a === "submit") zSubmit();
