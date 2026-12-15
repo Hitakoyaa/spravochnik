@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.5.7";
+const APP_VERSION = "2.5.8";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -576,7 +576,7 @@ function syrieCard(sy) {
   if (!sy || Q) return "";
   const pr = sy.proizvesti.filter((x) => x.proizvesti_kg > 0);
   const need = sy.komponenty.filter((z) => z.nuzhno_kg > 0);
-  const other = sy.komponenty.filter((z) => z.nuzhno_kg <= 0 && z.ostatok_kg > 0);
+  const other = sy.komponenty.filter((z) => z.nuzhno_kg <= 0 && z.ostatok_kg > 0 && !(z.na_zamenu_kg > 0));
   const lack = need.filter((z) => z.raznica_kg < 0).length;
   let h = `<div class="h2">Произвести ещё (к отгрузке − на складе)</div><div class="card kv">` +
     (pr.length ? pr.map((x) => `<div><span>${esc(x.name)}${x.est_recept ? "" : ' <span class="warn">· нет рецепта</span>'}</span><b class="num">${T(x.proizvesti_kg)} т</b></div>`).join("") : `<div><span>Всё есть на складе</span><b></b></div>`) + `</div>`;
@@ -584,7 +584,7 @@ function syrieCard(sy) {
   h += need.map((z) => {
     const bad = z.raznica_kg < 0;
     return `<div class="row" style="align-items:flex-start">
-      <span class="m"><span class="n">${esc(z.name)}</span><span class="d num">нужно ${T(z.nuzhno_kg)} т · на складе ${T(z.ostatok_kg)} т</span>${z.dlya.length ? `<span class="d">${esc(z.dlya.join(", "))}</span>` : ""}</span>
+      <span class="m"><span class="n">${esc(z.name)}</span>${z.gruppa ? `<span class="d">взаимозаменяемые — норма закрывается любым</span>` : ""}<span class="d num">нужно ${T(z.nuzhno_kg)} т · ${z.gruppa ? "свободно вместе" : "на складе"} ${T(z.ostatok_kg)} т</span>${z.vzyat && z.vzyat.length ? `<span class="d num">взять: ${z.vzyat.map((v) => esc(v.name) + " " + T(v.kg) + " т").join(" + ")}</span>` : ""}${z.na_zamenu_kg > 0 ? `<span class="d num">ещё ${T(z.na_zamenu_kg)} т — на замену в смешанных строках</span>` : ""}${z.dlya.length ? `<span class="d">${esc(z.dlya.join(", "))}</span>` : ""}</span>
       <span class="r"><span class="badge ${bad ? "b-bad" : "b-ok"} num">${bad ? "не хватает " + T(-z.raznica_kg) : "излишек " + T(z.raznica_kg)} т</span></span></div>`;
   }).join("");
   if (other.length) h += `<div class="h2">Сырьё на складе, не нужное под текущую потребность</div><div class="card kv">` +
