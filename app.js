@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.6.0";
+const APP_VERSION = "2.7.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -101,6 +101,7 @@ async function loadArchive(file, force) {
   };
   if (files["vyrabotka.json"]) d.vyr = JSON.parse(files["vyrabotka.json"]);
   if (files["gsm.json"]) d.gsm = JSON.parse(files["gsm.json"]);
+  if (files["kommunal.json"]) d.kom = JSON.parse(files["kommunal.json"]);
   if (files["personal.json"]) {
     const j = (n) => files[n] ? JSON.parse(files[n]) : null;
     d.pers = { personal: j("personal.json"), shtat: j("shtat.json"), tabel: j("tabel.json"), prikazy: j("prikazy.json"), zarplata: j("zarplata.json") };
@@ -231,7 +232,7 @@ const TABS = [
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
   { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
-  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf"] }
+  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "kom", "komr"] }
 ];
 
 function renderNav(r) {
@@ -678,13 +679,14 @@ function viewMore() {
     { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная — Word делает ПК", h: "#akt" },
     { t: "Выработка", s: V() ? "по подразделениям, данные по " + V().po : "нет в архиве", h: "#vyr" },
     { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl" },
+    { t: "Коммунальные услуги", s: DATA && DATA.kom ? "жильцы, начисления, долги, тарифы · " + mLabel(DATA.kom.mesyacy[DATA.kom.mesyacy.length - 1]) : "нет в архиве", h: "#kom/nach" },
     { t: "О данных", s: "даты источников, предупреждения сборщика", h: "#about" },
     { t: "Настройки", s: "тема, порог дней для мешкотары", h: "#settings" }
   ];
   return {
     top: backbar("Справочник экономиста", "Ещё"),
     main: items.map((i) => `<button class="row" data-go="${i.h}"><span class="m"><span class="n">${i.t}</span><span class="d">${esc(i.s)}</span></span>${I.chev}</button>`).join("") +
-      `<div class="note">Тарифы и заметки — следующие шаги. Версия приложения ${APP_VERSION}.</div>`
+      `<div class="note">Тарифы предприятия и заметки — следующие шаги. Версия приложения ${APP_VERSION}.</div>`
   };
 }
 
@@ -775,6 +777,8 @@ function render(mainOnly) {
     case "settings": v = viewSettings(); break;
     case "shtat": v = viewShtat(r.b); break;
     case "akt": v = viewAkt(); break;
+    case "kom": v = viewKom(r.b); break;
+    case "komr": v = viewKomr(r.b); break;
     case "aktf": v = viewAktf(r.b); break;
     case "vyr": v = viewVyr(); break;
     case "vyrd": v = viewVyrD(r.b); break;
