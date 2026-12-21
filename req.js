@@ -43,7 +43,7 @@ function zwords(q) { return zkey(q).split(" ").filter(Boolean); }
 function zhas(k, ws) { return ws.every((w) => k.includes(w)); }
 
 /* ───────── данные ───────── */
-const ZT = { "Оплата": "Оплата ДС", "ГСМ": "ГСМ", "Закуп": "Закуп ТМЦ", "Ремонт": "Ремонт техники", "Технопарк": "Технопарк" };
+const ZT = { "Оплата": "Оплата ДС", "ГСМ": "ГСМ", "Закуп": "Закуп ТМЦ", "Ремонт": "Ремонт техники", "Технопарк": "Технопарк", "Акт": "Акт" };
 const TECH_F = ["marka", "gos", "hoz", "god", "voditel", "zatraty"];   // заявка на ТМЦ для текущих ремонтов
 function zPrepare(raw) {
   if (!raw) return null;
@@ -66,7 +66,8 @@ function zPrepare(raw) {
     units: (L.units && L.units.length) ? L.units : ["Шт.", "Кг.", "т", "м", "М2", "л", "компл.", "пара", "упак.", "рулон"],
     isp: L.isp || [],
     signers: L.signers || {},
-    tech: L.tech || []
+    tech: L.tech || [],
+    akty: L.akty || null
   };
   return { made: raw.made, recs, posts, byId, groups, gkeys: Object.keys(groups), lists };
 }
@@ -75,7 +76,7 @@ async function zInit() {
     ZD = zPrepare(await idbGet("zdata"));
     ZST = await idbGet("zst");
     const r = route();
-    if (["req", "rq", "prg"].includes(r.a)) render();
+    if (["req", "rq", "prg", "akt"].includes(r.a)) render();
   } catch (e) { /* */ }
 }
 
@@ -189,10 +190,10 @@ async function zSync(quiet) {
     if (!quiet) toast("Заявки: " + e.message);
   } finally {
     zBusy = false;
-    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete") && Date.now() - c.at < 180000);
+    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act") && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
-    if ((changed || !quiet) && ["req", "rq", "prg"].includes(r.a)) render(true);
+    if ((changed || !quiet) && ["req", "rq", "prg", "akt"].includes(r.a)) render(true);
   }
 }
 
@@ -639,7 +640,7 @@ function viewRnew(b) {
 function zTotalTxt() { if (!ZF || ZF.kind !== "Оплата") return ""; const s = ZF.items.reduce((a, it) => a + (zNum(it.sum) || 0), 0); return s ? "Итого: " + N(s) + " ₸" : ""; }
 
 function zMyBlock() {
-  const my = ZMY.filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
+  const my = ZMY.filter((m) => m.kind !== "Акт").filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
     const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Ремонт": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;

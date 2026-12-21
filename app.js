@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.5.9";
+const APP_VERSION = "2.6.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -231,7 +231,7 @@ const TABS = [
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
   { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
-  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat"] }
+  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf"] }
 ];
 
 function renderNav(r) {
@@ -675,6 +675,7 @@ function viewSoon(title, stage, what) {
 function viewMore() {
   const items = [
     { t: "Загрузить данные", s: (DATA ? "сейчас: на " + DATA.meta.data_na_utro : "данных пока нет") + (typeof SYNC !== "undefined" && SYNC && SYNC.ek ? " · автообновление включено" : ""), h: "#load" },
+    { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная — Word делает ПК", h: "#akt" },
     { t: "Выработка", s: V() ? "по подразделениям, данные по " + V().po : "нет в архиве", h: "#vyr" },
     { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl" },
     { t: "О данных", s: "даты источников, предупреждения сборщика", h: "#about" },
@@ -773,6 +774,8 @@ function render(mainOnly) {
     case "about": v = viewAbout(); break;
     case "settings": v = viewSettings(); break;
     case "shtat": v = viewShtat(r.b); break;
+    case "akt": v = viewAkt(); break;
+    case "aktf": v = viewAktf(r.b); break;
     case "vyr": v = viewVyr(); break;
     case "vyrd": v = viewVyrD(r.b); break;
     default: v = viewHome();
