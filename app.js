@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.7.0";
+const APP_VERSION = "2.7.1";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -232,7 +232,7 @@ const TABS = [
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
   { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
-  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "kom", "komr"] }
+  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "akth", "akthc", "kom", "komr"] }
 ];
 
 function renderNav(r) {
@@ -677,7 +677,6 @@ function viewMore() {
   const items = [
     { t: "Загрузить данные", s: (DATA ? "сейчас: на " + DATA.meta.data_na_utro : "данных пока нет") + (typeof SYNC !== "undefined" && SYNC && SYNC.ek ? " · автообновление включено" : ""), h: "#load" },
     { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная — Word делает ПК", h: "#akt" },
-    { t: "Выработка", s: V() ? "по подразделениям, данные по " + V().po : "нет в архиве", h: "#vyr" },
     { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl" },
     { t: "Коммунальные услуги", s: DATA && DATA.kom ? "жильцы, начисления, долги, тарифы · " + mLabel(DATA.kom.mesyacy[DATA.kom.mesyacy.length - 1]) : "нет в архиве", h: "#kom/nach" },
     { t: "О данных", s: "даты источников, предупреждения сборщика", h: "#about" },
@@ -777,6 +776,8 @@ function render(mainOnly) {
     case "settings": v = viewSettings(); break;
     case "shtat": v = viewShtat(r.b); break;
     case "akt": v = viewAkt(); break;
+    case "akth": v = viewAkth(r.b); break;
+    case "akthc": v = viewAkthc(r.b); break;
     case "kom": v = viewKom(r.b); break;
     case "komr": v = viewKomr(r.b); break;
     case "aktf": v = viewAktf(r.b); break;

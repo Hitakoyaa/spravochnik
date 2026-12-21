@@ -193,7 +193,7 @@ async function zSync(quiet) {
     const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act") && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
-    if ((changed || !quiet) && ["req", "rq", "prg", "akt"].includes(r.a)) render(true);
+    if ((changed || !quiet) && ["req", "rq", "prg", "akt", "akthc"].includes(r.a)) render(true);
   }
 }
 

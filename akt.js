@@ -119,10 +119,9 @@ function viewAkt() {
   Object.entries(groups).forEach(([g, list]) => {
     h += `<div class="h2">${esc(g)}</div>` + list.map(([p, i]) => row("#aktf/p" + i, p.n, (AF["p" + i] && AF["p" + i].rows.length ? "черновик: " + AF["p" + i].rows.length + " шт. · " : "") + "номинал " + aShort(p.nom) + " кг")).join("");
   });
-  if (a.recent && a.recent.length) {
-    h += `<div class="h2">Последние акты на ПК</div><div class="card kv">` +
-      a.recent.slice(0, 10).map(([n, t]) => `<div><span style="flex:1;min-width:0">${esc(n)}</span><b class="num" style="white-space:nowrap">${esc(t.slice(0, 5))}</b></div>`).join("") + `</div>`;
-  }
+  const H = a.hist || [];
+  h += `<div class="h2">История актов</div><button class="row" data-go="#akth/all"><span class="m"><span class="n">Все прошлые акты · ${H.length}</span><span class="d">поиск, фильтр по виду, просмотр, Word и печать</span></span>${I.chev}</button>`;
+  h += H.slice(0, 3).map(aHistRow).join("");
   h += `<div class="note">Новые продукты, комиссии и подписи — в программе «Акты» на ПК, сюда они придут сами.</div>`;
   return { top, main: h };
 }
@@ -246,6 +245,67 @@ function aCoalForm(a, f) {
     <div id="astats">${aCoalStats(f)}</div>`;
   return h + aOutBlock(f, "акт котельной");
 }
+
+/* ───────── история актов ───────── */
+const A_KINDS = [["all", "Все"], ["kv", "Взвешивание"], ["gsm", "ГСМ автобус"], ["coal", "Котельная"]];
+const A_KL = { kv: "Взвешивание", gsm: "ГСМ", coal: "Котельная", other: "Акт" };
+function aHistRow(x) {
+  return `<button class="row" data-go="#akthc/${encodeURIComponent(x.f)}"><span class="m"><span class="d">${esc(aRuD(x.d))} · ${A_KL[x.k] || "Акт"}</span>
+    <span class="n" style="font-size:14px">${esc(x.n)}</span>${x.s ? `<span class="d">${esc(x.s)}</span>` : ""}</span>${I.chev}</button>`;
+}
+function viewAkth(b) {
+  const a = AK(), kind = (b || "all").split("/")[0];
+  const top = backbar("Акты", "История актов");
+  if (!a) return { top, main: `<div class="card big">Нет данных с ПК — откройте раздел «Акты».</div>` };
+  const H = (a.hist || []).filter((x) => (kind === "all" || x.k === kind) && match(Q, x.n, x.s, aRuD(x.d)));
+  let h = `<div class="chips scroll">${A_KINDS.map(([k, l]) => `<button class="chip ${k === kind ? "on" : ""}" data-go="#akth/${k}">${l}</button>`).join("")}</div>
+    <label class="search">${I.search}<input id="q" type="search" enterkeyhint="search" aria-label="Поиск" placeholder="Продукция, дата, покупатель…" value="${esc(Q)}" autocomplete="off"><button class="iconbtn" id="qx" style="width:40px;height:40px;color:var(--muted);${Q ? "" : "display:none"}" aria-label="Очистить поиск" data-act="clearq">${I.x}</button></label>`;
+  if (!H.length) return { top, main: h + `<div class="empty">Ничего не найдено</div>` };
+  const byM = new Map();
+  H.forEach((x) => { const m = (x.d || "").slice(0, 7); if (!byM.has(m)) byM.set(m, []); byM.get(m).push(x); });
+  h += [...byM.entries()].map(([m, l]) => `<div class="h2">${m ? esc(mLabel(m)) : "Без даты"} · ${l.length}</div>` + l.map(aHistRow).join("")).join("");
+  h += `<div class="note">Акты из папки «Акты хронометраж» на ПК за этот и прошлый год — и сделанные на ПК, и с телефона.</div>`;
+  return { top, main: h };
+}
+function aDocHtml(blocks) {
+  return blocks.map(([t, v]) => {
+    if (t === "t") return `<div style="overflow-x:auto;margin:6px 0"><table style="width:100%;border-collapse:collapse;font-size:12.5px">${v.map((r, i) =>
+      `<tr>${r.map((c) => `<${i ? "td" : "th"} class="num" style="border:1px solid var(--line);padding:5px 6px;text-align:center;${i ? "" : "font-weight:800"}">${esc(c)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table></div>`;
+    if (v.includes("\t")) { const [l, r] = v.split("\t").filter(Boolean); return `<div style="display:flex;gap:10px;font-size:13px;margin-top:4px"><span style="flex:1">${esc(l || "")}</span><b>${esc(r || "")}</b></div>`; }
+    const center = v === "АКТ" || /^(Контрольного|хронометража|Хронометража|за \d)/.test(v);
+    return `<p style="margin:4px 0;font-size:13.5px;line-height:1.45;${center ? "text-align:center;font-weight:800" : ""}">${esc(v)}</p>`;
+  }).join("");
+}
+function viewAkthc(id) {
+  const a = AK(), f = decodeURIComponent(id || ""), x = a && (a.hist || []).find((y) => y.f === f);
+  if (!x) return { top: backbar("История актов", "Акт"), main: `<div class="card big">Акт не найден — возможно, файл переименовали или удалили на ПК.</div>` };
+  const my = ZMY.filter((m) => m.c && m.c.t === "actfile" && m.c.f === f && Date.now() - m.at < 3 * 864e5).slice(-1)[0];
+  let st = "";
+  if (my) {
+    st = `<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">${my.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК — ${my.out === "print" ? "печать" : "файл Word"}</span>`
+      : my.state === "err" ? `<span class="badge b-bad">ошибка</span><span class="note" style="padding:0">${esc(my.msg || "")}</span>` : `<span class="badge b-ok">✓ ${esc(my.msg || "готово")}</span>`}
+      ${my.file ? `<button class="btn sec" style="height:42px" data-z="share" data-v="${my.id}">📤 Отправить Word (WhatsApp, почта)</button>` : ""}</div>`;
+  }
+  const h = `${x.s ? `<div class="total"><span>${A_KL[x.k] || "Акт"} · ${esc(aRuD(x.d))}</span><b class="num" style="font-size:14px;text-align:right">${esc(x.s)}</b></div>` : ""}
+    <div style="display:flex;gap:8px"><button class="btn sec" style="flex:1;height:46px" data-ah="word">📄 Word на телефон</button><button class="btn sec" style="flex:1;height:46px" data-ah="print">🖨 Печать на ПК</button></div>
+    ${st}<div class="card" style="padding:14px 16px">${aDocHtml(x.b)}</div>
+    <div class="note">Файл на ПК: Акты хронометраж/${esc(x.f)} · изменён ${esc(x.at)}</div>`;
+  return { top: backbar("История актов · " + aRuD(x.d), x.n), main: h };
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ah]");
+  if (!b) return;
+  e.stopPropagation();
+  const r = route(); if (r.a !== "akthc") return;
+  const f = decodeURIComponent(r.b), x = (AK().hist || []).find((y) => y.f === f);
+  const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), out = b.dataset.ah;
+  const cmd = { t: "actfile", f, out, copies: 1 };
+  ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
+  ZMY.push({ id, kind: "Акт", title: "Копия: " + (x ? x.n + " от " + aRuD(x.d) : f), out, at: Date.now(), state: "wait", c: cmd });
+  ZMY = ZMY.slice(-30); zlsSet(LS_ZMY, ZMY); zSave();
+  toast(out === "print" ? "Печать отправлена на ПК" : "Запрос файла отправлен на ПК");
+  render(true); zSync(true);
+}, true);
 
 /* ───────── действия ───────── */
 function aKey() { const r = route(); return r.a === "aktf" ? r.b : null; }
