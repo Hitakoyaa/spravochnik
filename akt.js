@@ -133,6 +133,7 @@ function aDate(fld, v, label) {
 function aOutBlock(f, what) {
   return `<div class="h2">После создания</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-a="out" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-a="out" data-v="word">📄 Word на телефон</button></div>
     <div class="note">${f.out === "print" ? "ПК сохранит акт в папку «Актов» и сразу распечатает." : "ПК сохранит акт и пришлёт файл Word — его можно отправить в WhatsApp или на почту."} Выполняется через несколько секунд, если «Рабочая среда» на ПК открыта.</div>
+    <button class="btn sec" data-a="prev">👁 Предпросмотр</button>
     <button class="btn" data-a="submit">Создать ${what}</button>
     <button class="btn sec" data-a="clear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`;
 }
@@ -246,6 +247,37 @@ function aCoalForm(a, f) {
   return h + aOutBlock(f, "акт котельной");
 }
 
+/* ───────── предпросмотр с ПК ───────── */
+function aReplace(h) {          // форма ↔ предпросмотр — одна запись в истории («Назад» ведёт к списку актов)
+  history.replaceState({ d: depth(), p: (history.state || {}).p }, "", h);
+  lastNav = location.href + "|" + depth();
+  render();
+  document.getElementById("main").scrollTop = 0;
+}
+const APV = {};          // id → расшифрованный предпросмотр
+function viewAktp(key) {
+  const a = AK(), f = AF[key];
+  const my = ZMY.filter((m) => m.kind === "АктП" && m.key === key).slice(-1)[0];
+  const top = backbar("Акты", "Предпросмотр");
+  if (!a || !f || !my) return { top, main: `<div class="card big">Предпросмотра нет — вернитесь к форме акта.</div>` };
+  let body;
+  if (my.state === "wait") body = `<div class="card big" style="gap:8px"><div style="font-weight:800">⏳ ПК готовит предпросмотр…</div>
+    <div class="note" style="padding:0">Несколько секунд, если «Рабочая среда» на ПК открыта. Ничего не сохраняется, пока не нажмёте «Создать».</div></div>`;
+  else if (my.state === "err" || !my.prev) body = `<div class="card big" style="gap:8px"><div class="bad" style="font-weight:800">Не получилось</div><div class="note" style="padding:0">${esc(my.msg || "ПК не прислал предпросмотр")}</div></div>`;
+  else if (APV[my.id]) body = `<div class="card" style="padding:14px 16px">${aDocHtml(APV[my.id].b)}</div>`;
+  else {
+    body = `<div class="card big">Открываю…</div>`;
+    const k = zKeys();
+    if (k) zOpenBox(JSON.parse(my.prev), k).then((p) => { APV[my.id] = p || { b: [["p", "Не расшифровалось — PIN на ПК сменился?"]] }; if (route().a === "aktp") render(true); });
+  }
+  const ready = my.state === "done" && my.prev;
+  const dis = ready ? "" : 'disabled style="opacity:.5"';
+  const make = `<button class="btn" data-a="submit" data-v="print" ${dis}>🖨 Создать и распечатать на ПК</button>
+    <button class="btn sec" data-a="submit" data-v="word" ${dis}>📄 Создать — Word на телефон</button>`;
+  const fix = `<button class="btn sec" data-a="fix" style="background:var(--surface2);color:var(--muted)">✎ Исправить</button>`;
+  return { top, main: make + fix + body + (ready ? make : "") };
+}
+
 /* ───────── история актов ───────── */
 const A_KINDS = [["all", "Все"], ["kv", "Взвешивание"], ["gsm", "ГСМ автобус"], ["coal", "Котельная"]];
 const A_KL = { kv: "Взвешивание", gsm: "ГСМ", coal: "Котельная", other: "Акт" };
@@ -308,7 +340,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 /* ───────── действия ───────── */
-function aKey() { const r = route(); return r.a === "aktf" ? r.b : null; }
+function aKey() { const r = route(); return r.a === "aktf" || r.a === "aktp" ? r.b : null; }
 function aRefresh(key) {
   const f = AF[key], st = document.getElementById("astats"), rw = document.getElementById("arows");
   if (key === "bus") { if (st) st.innerHTML = aBusStats(f); return; }
@@ -329,7 +361,7 @@ function aAddWeights(key) {
   inp.value = ""; afSave(); aRefresh(key); inp.focus();
 }
 
-function aSubmit(key) {
+function aSubmit(key, outOver) {
   const a = AK(), f = AF[key];
   if (!f.date) { toast("Укажите дату"); return; }
   const data = { date: aRuD(f.date) };
@@ -364,7 +396,20 @@ function aSubmit(key) {
     title = `${p.n} · ${c.n} шт. · ср. ${aFmt(c.avg, p.dig)} кг`;
   }
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  if (outOver === "preview") {
+    const cmd = { t: "act", kind, data, out: "preview" };
+    ZMY = ZMY.filter((m) => m.kind !== "АктП");
+    ZQ = ZQ.filter((c) => !(c.c.t === "act" && c.c.out === "preview" && !c.sent));
+    ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
+    ZMY.push({ id, kind: "АктП", key, title, out: "preview", at: Date.now(), state: "wait", c: cmd });
+    zlsSet(LS_ZMY, ZMY); zSave();
+    aReplace("#aktp/" + key);
+    zSync(true);
+    return;
+  }
+  if (outOver) f.out = outOver;
   const cmd = { t: "act", kind, data, out: f.out, copies: 1 };
+  ZMY = ZMY.filter((m) => m.kind !== "АктП");
   ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
   ZMY.push({ id, kind: "Акт", title, out: f.out, at: Date.now(), state: "wait", c: cmd });
   ZMY = ZMY.slice(-30);
@@ -384,7 +429,9 @@ document.addEventListener("click", (e) => {
   e.stopPropagation();
   if (a === "addw" || a === "addb") { aAddWeights(key); return; }
   if (a === "delw" || a === "delb") { f.rows.splice(+v, 1); afSave(); aRefresh(key); return; }
-  if (a === "submit") { aSubmit(key); return; }
+  if (a === "submit") { aSubmit(key, v); return; }
+  if (a === "prev") { aSubmit(key, "preview"); return; }
+  if (a === "fix") { aReplace("#aktf/" + key); return; }
   if (a === "out") f.out = v;
   else if (a === "mode") { const p = aProd(key.slice(1)); if (p && p.ship && v !== "ship") return; f.mode = v; if (v === "normal") f.rows.forEach((r) => { r.d = ""; }); else f.two = false; }
   else if (a === "cap") f.caption = v;

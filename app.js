@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.7.1";
+const APP_VERSION = "2.7.2";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -232,7 +232,7 @@ const TABS = [
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
   { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
-  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "akth", "akthc", "kom", "komr"] }
+  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "aktp", "akth", "akthc", "kom", "komr"] }
 ];
 
 function renderNav(r) {
@@ -777,6 +777,7 @@ function render(mainOnly) {
     case "shtat": v = viewShtat(r.b); break;
     case "akt": v = viewAkt(); break;
     case "akth": v = viewAkth(r.b); break;
+    case "aktp": v = viewAktp(r.b); break;
     case "akthc": v = viewAkthc(r.b); break;
     case "kom": v = viewKom(r.b); break;
     case "komr": v = viewKomr(r.b); break;
