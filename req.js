@@ -43,12 +43,13 @@ function zwords(q) { return zkey(q).split(" ").filter(Boolean); }
 function zhas(k, ws) { return ws.every((w) => k.includes(w)); }
 
 /* ───────── данные ───────── */
-const ZT = { "Оплата": "Оплата ДС", "ГСМ": "ГСМ", "Закуп": "Закуп ТМЦ", "Технопарк": "Технопарк" };
+const ZT = { "Оплата": "Оплата ДС", "ГСМ": "ГСМ", "Закуп": "Закуп ТМЦ", "Ремонт": "Ремонт техники", "Технопарк": "Технопарк" };
+const TECH_F = ["marka", "gos", "hoz", "god", "voditel", "zatraty"];   // заявка на ТМЦ для текущих ремонтов
 function zPrepare(raw) {
   if (!raw) return null;
   const S = raw.str;
   const recs = raw.recs.map((a) => {
-    const r = { id: a[0], n: a[1], d: a[2], t: a[3], who: a[4], what: a[5], sum: a[6], cur: a[7], bank: a[8], isp: a[9], items: a[10], form: a[11], note: a[12], src: a[13] };
+    const r = { id: a[0], n: a[1], d: a[2], t: a[3], who: a[4], what: a[5], sum: a[6], cur: a[7], bank: a[8], isp: a[9], items: a[10], form: a[11], note: a[12], src: a[13], tech: a[14] || null };
     r.k = zkey([r.n, zRu(r.d), r.who, r.what, r.bank, r.isp, r.note].join(" "));
     return r;
   });
@@ -64,7 +65,8 @@ function zPrepare(raw) {
     banks: (L.banks && L.banks.length) ? L.banks : uq(recs.filter((r) => r.t === "Оплата").map((r) => r.bank.replace(/^комиссия\s*/i, ""))).sort(),
     units: (L.units && L.units.length) ? L.units : ["Шт.", "Кг.", "т", "м", "М2", "л", "компл.", "пара", "упак.", "рулон"],
     isp: L.isp || [],
-    signers: L.signers || {}
+    signers: L.signers || {},
+    tech: L.tech || []
   };
   return { made: raw.made, recs, posts, byId, groups, gkeys: Object.keys(groups), lists };
 }
@@ -305,7 +307,9 @@ function viewRq(id) {
   const r = ZD && ZD.byId[id];
   if (!r) return { top: backbar("Заявка", "не найдена"), main: zSetupCard() || `<div class="card empty">Заявки нет в журнале</div>` };
   const s = zStatus(r);
-  const kv = [["Тип", ZT[r.t] || r.t], [r.t === "Оплата" ? "Получатель" : "Для чего", r.who], ["Сумма", r.sum ? zMoney(r.sum, r.cur) + " ₸" : ""],
+  const tc = r.tech, techRows = tc ? [["Техника", [tc.marka, tc.gos && "гос. № " + tc.gos, tc.hoz && "хоз. № " + tc.hoz, tc.god && tc.god + " г."].filter(Boolean).join(", ")],
+    ["Водитель", tc.voditel], ["Затраты по запчастям", (tc.zatraty ? zTg(tc.zatraty) : "0") + " ₸" + (tc.zatraty_po ? " (по " + tc.zatraty_po + ")" : "")]] : [];
+  const kv = [["Тип", tc ? "Ремонт техники" : (ZT[r.t] || r.t)], [r.t === "Оплата" ? "Получатель" : "Для чего", r.who], ...techRows, ["Сумма", r.sum ? zMoney(r.sum, r.cur) + " ₸" : ""],
     ["Банк", r.bank], ["Форма оплаты", r.form], ["Исполнитель", r.isp], ["Примечание", r.note], ["Файл", r.src]].filter((x) => x[1]);
   const stBtn = (f, on, d, title) => `<div class="row" style="cursor:default"><span class="m"><span class="n">${on ? "✓ " + title : "✕ Не " + title.toLowerCase()}</span>
       <span class="d">${on && d ? zRu(d) : on ? "" : "ещё нет отметки"}</span></span>
@@ -525,12 +529,29 @@ function zPerBlock(per, rows, months) {
 }
 
 /* ───────── новая заявка с телефона ───────── */
-function zEmptyItem(kind) { return kind === "Оплата" ? { name: "", sum: "" } : kind === "ГСМ" ? { name: "", qty: "" } : { name: "", char: "", unit: "", qty: "", note: "" }; }
-function zNewForm(kind) { return { kind, recipient: "", note: "", bank: "", accounts: 1, form: "Безналичный", purpose: "", isp: "", items: [zEmptyItem(kind)], out: "print", from: "" }; }
+function zEmptyItem(kind) { return kind === "Оплата" ? { name: "", sum: "" } : kind === "ГСМ" ? { name: "", qty: "" } : { name: "", char: "", unit: "", qty: "", note: kind === "Ремонт" ? "Замена" : "" }; }
+function zNewForm(kind) {
+  const f = { kind, recipient: "", note: "", bank: "", accounts: 1, form: "Безналичный", purpose: "", isp: "", items: [zEmptyItem(kind)], out: "print", from: "" };
+  TECH_F.forEach((k) => { f[k] = ""; });
+  return f;
+}
+function zTg(v) { return Number(v).toLocaleString("ru-RU", { maximumFractionDigits: 2 }); }
+function zTechLabel(t) { return t.marka + (t.gos ? " · гос. № " + t.gos : ""); }
+function zTechFill(f, t, own) {   // техника → поля формы; затраты — из самой свежей заявки по этой машине
+  ["marka", "gos", "hoz", "god", "voditel"].forEach((k) => { f[k] = t[k] || ""; });
+  const last = (ZD.lists.tech || []).find((x) => x.marka === t.marka && (x.gos || "") === (t.gos || "")) || t;
+  f.zatraty = last.zatraty ? zTg(last.zatraty) : "0";
+  f.techFrom = last.zatraty_po ? "по " + last.zatraty_po : "";
+  if (!own && last.isp && !f.isp) f.isp = last.isp;
+}
 function zQuotes(t) { return String(t || "").replace(/[“"]\s*([^”"“]+?)\s*[”"]/g, "«$1»").replace(/[ \t]+/g, " ").trim(); }
 function zFormFrom(r) {
   const f = zNewForm(r.t);
   f.from = "по № " + r.n + " от " + zRu(r.d);
+  if (r.tech) {
+    const t = zNewForm("Ремонт"); t.from = f.from; Object.assign(f, t);
+    zTechFill(f, r.tech, true); f.isp = r.isp || "";
+  }
   if (r.t === "Оплата") {
     let its = r.items.map((it) => ({ name: zQuotes(it[0]), sum: it[1] == null ? "" : String(it[1]) }));
     if (its.length > 1 && !its[0].sum) its = its.slice(1);
@@ -545,11 +566,11 @@ function zFormFrom(r) {
   } else if (r.t === "ГСМ") {
     f.items = r.items.map((it) => ({ name: zQuotes(it[0]), qty: String(it[1] || "") }));
   } else {
-    f.purpose = zQuotes(r.who).replace(/[ ,.]+$/, ""); f.isp = r.isp || "";
+    if (!r.tech) f.purpose = zQuotes(r.who).replace(/[ ,.]+$/, ""); f.isp = r.isp || "";
     const unit = (u) => ZD.lists.units.find((x) => zkey(x) === zkey(u)) || u || "";
     f.items = r.items.map((it) => ({ name: zQuotes(it[0]), char: zQuotes(it[1]), unit: unit(it[2]), qty: String(it[3] || ""), note: it[4] || "" }));
   }
-  if (!f.items.length) f.items = [zEmptyItem(r.t)];
+  if (!f.items.length) f.items = [zEmptyItem(f.kind)];
   return f;
 }
 function zSaveForm() { zlsSet(LS_ZF, ZF); }
@@ -567,8 +588,9 @@ function viewRnew(b) {
   const lists = `<datalist id="zl-rec">${uniq(ZD.recs.filter((r) => r.t === "Оплата").map((r) => r.who)).slice(0, 500).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     <datalist id="zl-pur">${uniq(ZD.recs.filter((r) => r.t === "Закуп" || r.t === "Технопарк").map((r) => r.who)).slice(0, 300).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     <datalist id="zl-isp">${uniq(L.isp.concat(ZD.recs.map((r) => r.isp))).slice(0, 200).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    <datalist id="zl-tech">${(L.tech || []).map((t) => `<option value="${esc(zTechLabel(t))}">`).join("")}</datalist>
     <datalist id="zl-unit">${L.units.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
-  let h = `<div class="seg">${["Оплата", "ГСМ", "Закуп", "Технопарк"].map((x) => `<button class="${k === x ? "on" : ""}" data-z="fkind" data-v="${x}">${x === "Оплата" ? "Оплата" : x === "Закуп" ? "Закуп" : x}</button>`).join("")}</div>`;
+  let h = `<div class="seg zkinds">${["Оплата", "ГСМ", "Закуп", "Ремонт", "Технопарк"].map((x) => `<button class="${k === x ? "on" : ""}" data-z="fkind" data-v="${x}">${x}</button>`).join("")}</div>`;
   if (f.from) h += `<div class="note">Заполнено ${esc(f.from)} — проверьте суммы и количество.</div>`;
   h += `<div class="card zform">`;
   if (k === "Оплата") {
@@ -577,6 +599,13 @@ function viewRnew(b) {
       <label>Банк получателя<select class="zin" data-zf="bank"><option value="">—</option>${L.banks.map((x) => `<option ${x === f.bank ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
       <div style="display:flex;gap:8px"><label style="flex:1">Счетов${inp("accounts", "1", f.accounts, 'inputmode="numeric"')}</label>
       <label style="flex:2">Форма оплаты<select class="zin" data-zf="form">${["Безналичный", "Наличный"].map((x) => `<option ${x === f.form ? "selected" : ""}>${x}</option>`).join("")}</select></label></div>`;
+  } else if (k === "Ремонт") {
+    h += `<label>Техника (марка)${inp("marka", "начните печатать: погрузчик, ПАЗ…", f.marka, 'list="zl-tech" data-ztech="1"')}</label>
+      <div style="display:flex;gap:8px"><label style="flex:3">Гос. №${inp("gos", "", f.gos)}</label><label style="flex:2">Хоз. №${inp("hoz", "", f.hoz)}</label><label style="flex:2">Год${inp("god", "", f.god, 'inputmode="numeric"')}</label></div>
+      <label>Ф.И.О. водителя${inp("voditel", "Фамилия И. О.", f.voditel)}</label>
+      <label>Затраты по запчастям с 01.01 по дату заявки, тг${inp("zatraty", "0", f.zatraty, 'inputmode="decimal"')}</label>
+      ${f.techFrom ? `<div class="note" style="padding:0 2px 6px">Затраты — из прошлой заявки (${esc(f.techFrom)}), проверьте.</div>` : ""}
+      <label>Исполнитель${inp("isp", "Фамилия И.", f.isp, 'list="zl-isp"')}</label>`;
   } else if (k !== "ГСМ") {
     h += `<label>Для чего (после «${k === "Закуп" ? "приобрести" : "изготовить"} ТМЦ»)${inp("purpose", "для мельницы №4", f.purpose, 'list="zl-pur"')}</label>
       <label>Исполнитель${inp("isp", "Фамилия И.", f.isp, 'list="zl-isp"')}</label>`;
@@ -613,7 +642,7 @@ function zMyBlock() {
   const my = ZMY.filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
-    const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
+    const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Ремонт": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
     const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>`
       : (m.num && ZD.byId[rid] ? `<button class="badge b-ok" style="height:30px" data-go="#rq/${encodeURIComponent(rid)}">№ ${m.num} ›</button>` : `<span class="badge b-ok">№ ${m.num || "—"}</span>`);
     let share = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
@@ -634,12 +663,14 @@ async function zSubmit() {
     if (items.some((it) => it.sum !== "" && isNaN(zNum(it.sum)))) { toast("Сумма — только число"); return; }
   }
   if ((k === "Закуп" || k === "Технопарк") && !f.purpose.trim()) { toast("Укажите, для чего"); return; }
+  if (k === "Ремонт" && !String(f.marka || "").trim()) { toast("Укажите технику (марку)"); return; }
   const data = { items };
   data.signers = zSigners(k).filter((x) => x["ставить"]).map((x) => [x["должность"], x["фио"]]);
   if (k === "Оплата") Object.assign(data, { recipient: f.recipient, note: f.note, bank: f.bank, accounts: f.accounts || 1, form: f.form });
+  else if (k === "Ремонт") { data.isp = f.isp; data.tech = {}; TECH_F.forEach((x) => { data.tech[x] = String(f[x] || "").trim(); }); }
   else if (k !== "ГСМ") Object.assign(data, { purpose: f.purpose, isp: f.isp });
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const title = (k === "Оплата" ? (f.recipient || items[0].name) : k === "ГСМ" ? items[0].name : f.purpose + " — " + items[0].name).slice(0, 90);
+  const title = (k === "Оплата" ? (f.recipient || items[0].name) : k === "ГСМ" ? items[0].name : k === "Ремонт" ? f.marka + " — " + items[0].name : f.purpose + " — " + items[0].name).slice(0, 90);
   ZQ.push({ id, c: { t: "create", kind: k, data, out: f.out, copies: 1 }, at: Date.now(), sent: false });
   ZMY.push({ id, kind: k, title, out: f.out, at: Date.now(), state: "wait", c: { t: "create", kind: k, data, out: f.out, copies: 1 } });
   ZMY = ZMY.slice(-30);
@@ -697,7 +728,14 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (!ZF || !t.dataset) return;
-  if (t.dataset.zf) { ZF[t.dataset.zf] = t.value; zSaveForm(); }
+  if (t.dataset.zf) {
+    ZF[t.dataset.zf] = t.value;
+    if (t.dataset.ztech) {
+      const tt = (ZD.lists.tech || []).find((x) => zTechLabel(x) === t.value);
+      if (tt) { zTechFill(ZF, tt); zSaveForm(); render(true); return; }
+    }
+    zSaveForm();
+  }
   else if (t.dataset.zfi) { const [i, f] = t.dataset.zfi.split(":"); if (ZF.items[+i]) ZF.items[+i][f] = t.value; zSaveForm(); const tt = document.getElementById("ztotal"); if (tt) tt.textContent = zTotalTxt(); }
 });
 document.addEventListener("change", (e) => {
@@ -710,7 +748,7 @@ document.addEventListener("change", (e) => {
 const LS_ZSG = "spr_zsign_v1";
 let ZSG = zls(LS_ZSG, {});            // {группа: {list, at}} — изменено на телефоне, ПК ещё не прислал новое
 let ZSE = null;                       // список в режиме «Изменить»: {grp, list}
-function zGrp(kind) { return kind === "ГСМ" ? "Оплата" : kind; }
+function zGrp(kind) { return kind === "ГСМ" ? "Оплата" : kind === "Ремонт" ? "Закуп" : kind; }
 function zSigners(kind) {
   const grp = zGrp(kind), fromPc = (ZD.lists.signers || {})[grp] || [], loc = ZSG[grp];
   if (loc) {
