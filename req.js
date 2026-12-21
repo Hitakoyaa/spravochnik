@@ -76,7 +76,7 @@ async function zInit() {
     ZD = zPrepare(await idbGet("zdata"));
     ZST = await idbGet("zst");
     const r = route();
-    if (["req", "rq", "prg", "akt"].includes(r.a)) render();
+    if (["req", "rq", "prg", "akt", "aktf", "aktp", "akth", "akthc", "rprv"].includes(r.a)) render();
   } catch (e) { /* */ }
 }
 
@@ -194,7 +194,8 @@ async function zSync(quiet) {
     const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act") && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
-    if ((changed || !quiet) && ["req", "rq", "prg", "akt", "akthc", "aktp"].includes(r.a)) render(true);
+    if ((changed || !quiet) && ["req", "rq", "prg", "akt", "akthc", "aktp", "rprv"].includes(r.a)) render(true);
+    else if (changed && ["aktf", "rnew"].includes(r.a)) { const b = document.getElementById("prvbanner"), k = r.a === "rnew" ? "z" : "a:" + r.b; if (b) b.outerHTML = prvBanner(k); }
   }
 }
 
@@ -634,6 +635,7 @@ function viewRnew(b) {
   h += `<div class="h2">После создания</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-z="fout" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-z="fout" data-v="word">📄 Word на телефон</button></div>
     <div class="note">${f.out === "print" ? "ПК создаст заявку (номер, Word, реестр) и сразу распечатает на своём принтере." : "ПК создаст заявку и пришлёт файл Word — его можно отправить в WhatsApp или на почту."}
     Выполняется через несколько секунд, если «Рабочая среда» на ПК открыта.</div>
+    ${prvBanner("z")}<button class="btn sec" data-pv-send="z">👁 Предпросмотр</button>
     <button class="btn" data-z="submit">Создать заявку</button>
     <button class="btn sec" data-z="fclear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`;
   return { top, main: lists + h };
@@ -641,7 +643,7 @@ function viewRnew(b) {
 function zTotalTxt() { if (!ZF || ZF.kind !== "Оплата") return ""; const s = ZF.items.reduce((a, it) => a + (zNum(it.sum) || 0), 0); return s ? "Итого: " + N(s) + " ₸" : ""; }
 
 function zMyBlock() {
-  const my = ZMY.filter((m) => m.kind !== "Акт" && m.kind !== "АктП").filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
+  const my = ZMY.filter((m) => !["Акт", "АктП", "Пред"].includes(m.kind)).filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
     const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Ремонт": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
@@ -656,23 +658,33 @@ function zMyBlock() {
   }).join("");
 }
 
-async function zSubmit() {
+function zBuild() {
   const f = ZF, k = f.kind;
   const items = f.items.filter((it) => Object.values(it).some((v) => String(v).trim()));
-  if (!items.length || items.some((it) => !String(it.name).trim())) { toast("Заполните наименование в каждой строке"); return; }
+  if (!items.length || items.some((it) => !String(it.name).trim())) { toast("Заполните наименование в каждой строке"); return null; }
   if (k === "Оплата") {
-    if (!f.recipient.trim() && !items[0].name.match(/^(ТОО|ИП|АО|ГКП|РГП|ГУ)\b/)) { toast("Укажите получателя"); return; }
-    if (items.some((it) => it.sum !== "" && isNaN(zNum(it.sum)))) { toast("Сумма — только число"); return; }
+    if (!f.recipient.trim() && !items[0].name.match(/^(ТОО|ИП|АО|ГКП|РГП|ГУ)\b/)) { toast("Укажите получателя"); return null; }
+    if (items.some((it) => it.sum !== "" && isNaN(zNum(it.sum)))) { toast("Сумма — только число"); return null; }
   }
-  if ((k === "Закуп" || k === "Технопарк") && !f.purpose.trim()) { toast("Укажите, для чего"); return; }
-  if (k === "Ремонт" && !String(f.marka || "").trim()) { toast("Укажите технику (марку)"); return; }
+  if ((k === "Закуп" || k === "Технопарк") && !f.purpose.trim()) { toast("Укажите, для чего"); return null; }
+  if (k === "Ремонт" && !String(f.marka || "").trim()) { toast("Укажите технику (марку)"); return null; }
   const data = { items };
   data.signers = zSigners(k).filter((x) => x["ставить"]).map((x) => [x["должность"], x["фио"]]);
   if (k === "Оплата") Object.assign(data, { recipient: f.recipient, note: f.note, bank: f.bank, accounts: f.accounts || 1, form: f.form });
   else if (k === "Ремонт") { data.isp = f.isp; data.tech = {}; TECH_F.forEach((x) => { data.tech[x] = String(f[x] || "").trim(); }); }
   else if (k !== "ГСМ") Object.assign(data, { purpose: f.purpose, isp: f.isp });
-  const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const title = (k === "Оплата" ? (f.recipient || items[0].name) : k === "ГСМ" ? items[0].name : k === "Ремонт" ? f.marka + " — " + items[0].name : f.purpose + " — " + items[0].name).slice(0, 90);
+  return { k, data, title };
+}
+function zPreview() {
+  const b = zBuild(); if (!b) return;
+  prvSend("z", { t: "create", kind: b.k, data: b.data, out: "preview" }, b.title);
+}
+async function zSubmit() {
+  const b = zBuild(); if (!b) return;
+  const f = ZF, { k, data, title } = b;
+  const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  ZMY = ZMY.filter((m) => !(m.kind === "Пред" && m.key === "z"));
   ZQ.push({ id, c: { t: "create", kind: k, data, out: f.out, copies: 1 }, at: Date.now(), sent: false });
   ZMY.push({ id, kind: k, title, out: f.out, at: Date.now(), state: "wait", c: { t: "create", kind: k, data, out: f.out, copies: 1 } });
   ZMY = ZMY.slice(-30);
@@ -697,6 +709,7 @@ async function zShare(id) {
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-pv-send]")) { zPreview(); return; }
   const b = e.target.closest("[data-z]");
   if (!b) return;
   const a = b.dataset.z, v = b.dataset.v;

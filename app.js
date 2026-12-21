@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.7.2";
+const APP_VERSION = "2.8.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -231,7 +231,7 @@ const TABS = [
   { id: "stock", label: "Остатки", ic: I.stock, h: "#stock/all", act: ["stock", "item", "zerno", "tara", "taraall"] },
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
-  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew"] },
+  { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew", "rprv"] },
   { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "aktp", "akth", "akthc", "kom", "komr"] }
 ];
 
@@ -777,7 +777,8 @@ function render(mainOnly) {
     case "shtat": v = viewShtat(r.b); break;
     case "akt": v = viewAkt(); break;
     case "akth": v = viewAkth(r.b); break;
-    case "aktp": v = viewAktp(r.b); break;
+    case "aktp": v = viewPrv("a:" + r.b); break;
+    case "rprv": v = viewPrv("z"); break;
     case "akthc": v = viewAkthc(r.b); break;
     case "kom": v = viewKom(r.b); break;
     case "komr": v = viewKomr(r.b); break;

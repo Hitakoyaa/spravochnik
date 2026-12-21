@@ -60,14 +60,16 @@ function aKvCalc(p, f) {
   if (f.mode === "dry") rows.forEach((r) => { (parts[r.d || ""] = parts[r.d || ""] || []).push(r.v); });
   return { n: rows.length, avg, ok, odd, parts: Object.entries(parts) };
 }
-function aAutoRemark(p, f, c) {
-  if (!c || c.ok || c.parts.length > 1) return "";
+function aAutoRemark(p, f, c) {          // при недовесе (средний ниже номинала) и при перегрузе (выше нормы с мешкотарой)
+  if (!c || c.parts.length > 1) return "";
   const norm = aNum(f.norm);
   if (!norm) return "";
   const a = aRound(c.avg, p.dig);
-  if (a >= norm) return "";
-  const diff = norm - a, pct = aRound(diff / norm * 100, 1);
-  return `Вес в норме с учётом мешкотары составляет ${aShort(norm)} кг. Вес согласно контрольному взвешиванию меньше нормы на ${aShort(pct, 1)}%, что соответствует недогрузу ${aFmt(diff, p.dig)} кг ${p.nom >= 10 ? "на мешок" : "на пачку"}.`;
+  if (Math.abs(a - norm) < 1e-9 || (a < norm && c.ok)) return "";
+  const diff = Math.abs(norm - a), pct = aRound(diff / norm * 100, 1), unit = p.nom >= 10 ? "на мешок" : "на пачку";
+  return a > norm
+    ? `Вес в норме с учётом мешкотары составляет ${aShort(norm)} кг. Вес согласно контрольному взвешиванию больше нормы на ${aShort(pct, 1)}%, что соответствует перегрузу ${aFmt(diff, p.dig)} кг ${unit}.`
+    : `Вес в норме с учётом мешкотары составляет ${aShort(norm)} кг. Вес согласно контрольному взвешиванию меньше нормы на ${aShort(pct, 1)}%, что соответствует недогрузу ${aFmt(diff, p.dig)} кг ${unit}.`;
 }
 function aVerdict(p, f, c) { return f.verdict || (c && !c.ok ? "не соответствует норме" : p.norm_txt); }
 function aBusCalc(f) {
@@ -90,9 +92,9 @@ function aCoalCalc(f) {
 
 /* ───────── экраны ───────── */
 function aMyBlock() {
-  const my = ZMY.filter((m) => m.kind === "Акт" && (m.state === "wait" || (m.state === "err" && m.c) || Date.now() - m.at < 864e5 || (m.file && Date.now() - m.at < 3 * 864e5))).slice(-6).reverse();
+  const my = ZMY.filter((m) => m.kind === "Акт" && (m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5))).slice(-6).reverse();
   if (!my.length) return "";
-  return `<div class="h2">С телефона</div>` + my.map((m) => {
+  return `<div class="h2">Отправлено с телефона</div>` + my.map((m) => {
     const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>` : `<span class="badge b-ok">✓ готов</span>`;
     let act = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
     if (m.state === "err") act += `<span style="display:flex;gap:8px;margin-top:8px">${m.c ? `<button class="btn sec" style="height:40px;flex:2" data-z="resend" data-v="${m.id}">↻ Отправить ещё раз</button>` : ""}
@@ -112,7 +114,7 @@ function viewAkt() {
   if (!a) return { top, main: zSyncLine() + `<div class="card big" style="gap:8px"><div style="font-weight:800">Акты ещё не пришли с ПК</div>
     <div class="note" style="padding:0">Обновите «Рабочую среду» на ПК и откройте её — список продукции придёт вместе с журналом заявок.</div></div>` };
   const row = (h, t, s) => `<button class="row" data-go="${h}"><span class="m"><span class="n">${esc(t)}</span>${s ? `<span class="d">${esc(s)}</span>` : ""}</span>${I.chev}</button>`;
-  let h = zSyncLine() + aMyBlock();
+  let h = zSyncLine();
   h += `<div class="h2">Хронометраж</div>` + row("#aktf/bus", a.bus.name, "ГСМ · " + a.bus.fuel) + row("#aktf/coal", a.coal.name, "котельная · загрузка угля");
   const groups = {};
   a.products.forEach((p, i) => { (groups[p.g] = groups[p.g] || []).push([p, i]); });
@@ -122,6 +124,7 @@ function viewAkt() {
   const H = a.hist || [];
   h += `<div class="h2">История актов</div><button class="row" data-go="#akth/all"><span class="m"><span class="n">Все прошлые акты · ${H.length}</span><span class="d">поиск, фильтр по виду, просмотр, Word и печать</span></span>${I.chev}</button>`;
   h += H.slice(0, 3).map(aHistRow).join("");
+  h += aMyBlock();
   h += `<div class="note">Новые продукты, комиссии и подписи — в программе «Акты» на ПК, сюда они придут сами.</div>`;
   return { top, main: h };
 }
@@ -133,7 +136,7 @@ function aDate(fld, v, label) {
 function aOutBlock(f, what) {
   return `<div class="h2">После создания</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-a="out" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-a="out" data-v="word">📄 Word на телефон</button></div>
     <div class="note">${f.out === "print" ? "ПК сохранит акт в папку «Актов» и сразу распечатает." : "ПК сохранит акт и пришлёт файл Word — его можно отправить в WhatsApp или на почту."} Выполняется через несколько секунд, если «Рабочая среда» на ПК открыта.</div>
-    <button class="btn sec" data-a="prev">👁 Предпросмотр</button>
+    ${prvBanner("a:" + aKey())}<button class="btn sec" data-a="prev">👁 Предпросмотр</button>
     <button class="btn" data-a="submit">Создать ${what}</button>
     <button class="btn sec" data-a="clear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`;
 }
@@ -187,7 +190,7 @@ function aKvForm(a, p, f) {
   h += `<div class="h2">Вывод и замечание</div><div class="card zform">
     <label>Норма с мешкотарой, кг${aInp("norm", f.norm, 'inputmode="decimal"')}</label>
     <label>Вес с учётом мешкотары…<select class="zin" data-af="verdict"><option value="">авто: ${esc(aVerdict(p, Object.assign({}, f, { verdict: "" }), c))}</option>${a.verdicts.map((x) => `<option ${f.verdict === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
-    <label style="flex-direction:row;align-items:center;gap:10px;font-size:14px;color:var(--text)"><input type="checkbox" data-afc="remarkAuto" ${f.remarkAuto ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--accent)">Замечание — автоматически (при недовесе)</label>
+    <label style="flex-direction:row;align-items:center;gap:10px;font-size:14px;color:var(--text)"><input type="checkbox" data-afc="remarkAuto" ${f.remarkAuto ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--accent)">Замечание — автоматически (недогруз или перегруз)</label>
     <textarea class="zin" id="aremark" rows="3" data-af="remark" ${f.remarkAuto ? "disabled" : ""} placeholder="без замечания">${esc(f.remarkAuto ? aAutoRemark(p, f, c) : f.remark)}</textarea></div>`;
   return h + aOutBlock(f, "акт");
 }
@@ -255,28 +258,81 @@ function aReplace(h) {          // форма ↔ предпросмотр — �
   document.getElementById("main").scrollTop = 0;
 }
 const APV = {};          // id → расшифрованный предпросмотр
-function viewAktp(key) {
-  const a = AK(), f = AF[key];
-  const my = ZMY.filter((m) => m.kind === "АктП" && m.key === key).slice(-1)[0];
-  const top = backbar("Акты", "Предпросмотр");
-  if (!a || !f || !my) return { top, main: `<div class="card big">Предпросмотра нет — вернитесь к форме акта.</div>` };
+/* Предпросмотр с ПК — для актов (ключ «a:<форма>», экран #aktp/<форма>) и заявок (ключ «z», экран #rprv).
+   ПК собирает документ, ничего не сохраняя и не занимая номер, и присылает его текст. */
+function prvOf(key) { return ZMY.filter((m) => m.kind === "Пред" && m.key === key).slice(-1)[0]; }
+function prvDrop(key) {
+  if (!prvOf(key)) return;
+  ZMY = ZMY.filter((m) => !(m.kind === "Пред" && m.key === key)); zlsSet(LS_ZMY, ZMY);
+  const b = document.getElementById("prvbanner"); if (b) b.remove();
+}
+function prvHash(key) { return key === "z" ? "#rprv" : "#aktp/" + key.slice(2); }
+function prvForm(key) { return key === "z" ? "#rnew" : "#aktf/" + key.slice(2); }
+function prvSend(key, cmd, title) {
+  ZMY = ZMY.filter((m) => m.kind !== "Пред" && m.kind !== "АктП");
+  ZQ = ZQ.filter((c) => !(c.c.out === "preview" && !c.sent));
+  const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
+  ZMY.push({ id, kind: "Пред", key, title, out: "preview", at: Date.now(), state: "wait", c: cmd });
+  zlsSet(LS_ZMY, ZMY); zSave();
+  aReplace(prvHash(key));
+  zSync(true);
+}
+function prvBanner(key) {
+  const my = prvOf(key);
+  if (!my) return "";
+  const t = my.state === "wait" ? "⏳ ПК готовит предпросмотр…" : my.state === "err" ? "Предпросмотр не получился — открыть" : "👁 Предпросмотр готов — открыть";
+  return `<button id="prvbanner" class="btn sec" data-pv="open" data-v="${esc(key)}" style="${my.state === "err" ? "color:var(--bad)" : ""}">${t}</button>`;
+}
+function viewPrv(key) {
+  const isA = key !== "z", top = backbar(isA ? "Акты" : "Заявки", "Предпросмотр");
+  if (!ZD) return { top, main: `<div class="card big">Загружаю…</div>` };
+  const my = prvOf(key);
+  const fix = `<button class="btn sec" data-pv="fix" data-v="${esc(key)}" style="background:var(--surface2);color:var(--muted)">✎ ${my ? "Исправить" : "Открыть форму"}</button>`;
+  if (!my) return { top, main: `<div class="card big">Предпросмотра нет — форма изменилась или он устарел. Нажмите «Предпросмотр» в форме ещё раз.</div>` + fix };
   let body;
   if (my.state === "wait") body = `<div class="card big" style="gap:8px"><div style="font-weight:800">⏳ ПК готовит предпросмотр…</div>
-    <div class="note" style="padding:0">Несколько секунд, если «Рабочая среда» на ПК открыта. Ничего не сохраняется, пока не нажмёте «Создать».</div></div>`;
+    <div class="note" style="padding:0">Обычно 5–15 секунд, если «Рабочая среда» на ПК открыта. Можно уйти с этого экрана — в форме появится кнопка «Предпросмотр готов». Ничего не сохраняется, пока не нажмёте «Создать».</div></div>`;
   else if (my.state === "err" || !my.prev) body = `<div class="card big" style="gap:8px"><div class="bad" style="font-weight:800">Не получилось</div><div class="note" style="padding:0">${esc(my.msg || "ПК не прислал предпросмотр")}</div></div>`;
-  else if (APV[my.id]) body = `<div class="card" style="padding:14px 16px">${aDocHtml(APV[my.id].b)}</div>`;
-  else {
+  else if (APV[my.id]) {
+    const p = APV[my.id];
+    body = (p.num ? `<div class="note">Номер на сейчас — № ${p.num}. Окончательный номер ПК даст при создании.</div>` : "") + `<div class="card" style="padding:14px 16px">${aDocHtml(p.b)}</div>`;
+  } else {
     body = `<div class="card big">Открываю…</div>`;
     const k = zKeys();
-    if (k) zOpenBox(JSON.parse(my.prev), k).then((p) => { APV[my.id] = p || { b: [["p", "Не расшифровалось — PIN на ПК сменился?"]] }; if (route().a === "aktp") render(true); });
+    if (k) zOpenBox(JSON.parse(my.prev), k).then((p) => { APV[my.id] = p || { b: [["p", "Не расшифровалось — PIN на ПК сменился?"]] }; if (["aktp", "rprv"].includes(route().a)) render(true); });
   }
   const ready = my.state === "done" && my.prev;
   const dis = ready ? "" : 'disabled style="opacity:.5"';
-  const make = `<button class="btn" data-a="submit" data-v="print" ${dis}>🖨 Создать и распечатать на ПК</button>
-    <button class="btn sec" data-a="submit" data-v="word" ${dis}>📄 Создать — Word на телефон</button>`;
-  const fix = `<button class="btn sec" data-a="fix" style="background:var(--surface2);color:var(--muted)">✎ Исправить</button>`;
+  const make = `<button class="btn" data-pv="print" data-v="${esc(key)}" ${dis}>🖨 Создать и распечатать на ПК</button>
+    <button class="btn sec" data-pv="word" data-v="${esc(key)}" ${dis}>📄 Создать — Word на телефон</button>`;
   return { top, main: make + fix + body + (ready ? make : "") };
 }
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pv]");
+  if (b) {
+    e.stopPropagation();
+    const a = b.dataset.pv, key = b.dataset.v;
+    if (a === "open") aReplace(prvHash(key));
+    else if (a === "fix") aReplace(prvForm(key));
+    else if (key === "z") { if (ZF) { ZF.out = a; zSaveForm(); } zSubmit(); }
+    else aSubmit(key.slice(2), a);
+    return;
+  }
+  // правка формы — старый предпросмотр больше не годится
+  const r = route();
+  const z = e.target.closest("[data-z]"), x = e.target.closest("[data-a]");
+  if (r.a === "rnew" && z && ["addrow", "delrow", "uprow", "downrow", "fkind"].includes(z.dataset.z)) prvDrop("z");
+  if (r.a === "aktf" && x && ["addw", "delw", "addb", "delb", "mode", "cap", "clear"].includes(x.dataset.a)) prvDrop("a:" + r.b);
+}, true);
+function prvEdit(e) {
+  const r = route(), t = e.target;
+  if (!t || !t.dataset) return;
+  if (r.a === "rnew" && (t.dataset.zf || t.dataset.zfi)) prvDrop("z");
+  if (r.a === "aktf" && (t.dataset.af || t.dataset.afc)) prvDrop("a:" + r.b);
+}
+document.addEventListener("input", prvEdit, true);
+document.addEventListener("change", prvEdit, true);
 
 /* ───────── история актов ───────── */
 const A_KINDS = [["all", "Все"], ["kv", "Взвешивание"], ["gsm", "ГСМ автобус"], ["coal", "Котельная"]];
@@ -340,7 +396,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 /* ───────── действия ───────── */
-function aKey() { const r = route(); return r.a === "aktf" || r.a === "aktp" ? r.b : null; }
+function aKey() { const r = route(); return r.a === "aktf" ? r.b : null; }
 function aRefresh(key) {
   const f = AF[key], st = document.getElementById("astats"), rw = document.getElementById("arows");
   if (key === "bus") { if (st) st.innerHTML = aBusStats(f); return; }
@@ -396,20 +452,10 @@ function aSubmit(key, outOver) {
     title = `${p.n} · ${c.n} шт. · ср. ${aFmt(c.avg, p.dig)} кг`;
   }
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  if (outOver === "preview") {
-    const cmd = { t: "act", kind, data, out: "preview" };
-    ZMY = ZMY.filter((m) => m.kind !== "АктП");
-    ZQ = ZQ.filter((c) => !(c.c.t === "act" && c.c.out === "preview" && !c.sent));
-    ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
-    ZMY.push({ id, kind: "АктП", key, title, out: "preview", at: Date.now(), state: "wait", c: cmd });
-    zlsSet(LS_ZMY, ZMY); zSave();
-    aReplace("#aktp/" + key);
-    zSync(true);
-    return;
-  }
+  if (outOver === "preview") { prvSend("a:" + key, { t: "act", kind, data, out: "preview" }, title); return; }
   if (outOver) f.out = outOver;
   const cmd = { t: "act", kind, data, out: f.out, copies: 1 };
-  ZMY = ZMY.filter((m) => m.kind !== "АктП");
+  ZMY = ZMY.filter((m) => m.kind !== "АктП" && m.kind !== "Пред");
   ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
   ZMY.push({ id, kind: "Акт", title, out: f.out, at: Date.now(), state: "wait", c: cmd });
   ZMY = ZMY.slice(-30);
@@ -431,7 +477,6 @@ document.addEventListener("click", (e) => {
   if (a === "delw" || a === "delb") { f.rows.splice(+v, 1); afSave(); aRefresh(key); return; }
   if (a === "submit") { aSubmit(key, v); return; }
   if (a === "prev") { aSubmit(key, "preview"); return; }
-  if (a === "fix") { aReplace("#aktf/" + key); return; }
   if (a === "out") f.out = v;
   else if (a === "mode") { const p = aProd(key.slice(1)); if (p && p.ship && v !== "ship") return; f.mode = v; if (v === "normal") f.rows.forEach((r) => { r.d = ""; }); else f.two = false; }
   else if (a === "cap") f.caption = v;
