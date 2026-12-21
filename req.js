@@ -252,8 +252,10 @@ function zSetupCard() {
   return "";
 }
 
-function zSyncLine() {
-  const wait = ZQ.length;
+function zSyncLine(acts) {
+  // «ждут ПК» — только свои команды раздела: в Актах — акты, в Заявках — всё остальное
+  const isAct = (c) => c.c.t === "act" || c.c.t === "actfile";
+  const wait = ZQ.filter((c) => (acts ? isAct(c) : !isAct(c))).length;
   return `<div class="note" style="display:flex;gap:8px;align-items:center">
     <span style="flex:1">ПК: ${esc(zAgo(ZS && ZS.pc))}${ZD ? " · журнал от " + esc(ZD.made) : ""}${wait ? ` · <b class="warn">ждут ПК: ${wait}</b>` : ""}${zMsg ? " · " + esc(zMsg) : ""}</span>
     <button class="badge b-ok" data-z="sync" style="height:28px">${zBusy ? "…" : "Обновить"}</button></div>`;
@@ -266,7 +268,7 @@ function viewReq(b) {
   const seg = `<div class="seg"><button class="${prices ? "" : "on"}" data-go="#req">Журнал</button><button class="${prices ? "on" : ""}" data-go="#req/prices">История цен</button></div>`;
   if (set) return { top, main: seg + set };
   const add = prices ? "" : `<button class="btn" data-go="#rnew">＋ Новая заявка</button>` + zMyBlock();
-  return { top, main: seg + zSyncLine() + add + (prices ? zPricesList() : zJournal()) };
+  return { top, main: seg + zSyncLine() + (prices ? "" : prvBanner("z", true)) + add + (prices ? zPricesList() : zJournal()) };
 }
 
 function zJournal() {

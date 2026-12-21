@@ -111,10 +111,10 @@ function viewAkt() {
   if (set) return { top, main: `<div class="note">Акты уходят на ПК тем же путём, что заявки — сначала подключите заявки.</div>` + set };
   if (Date.now() - zLast > 30000) setTimeout(() => zSync(true), 50);
   const a = AK();
-  if (!a) return { top, main: zSyncLine() + `<div class="card big" style="gap:8px"><div style="font-weight:800">Акты ещё не пришли с ПК</div>
+  if (!a) return { top, main: zSyncLine(true) + `<div class="card big" style="gap:8px"><div style="font-weight:800">Акты ещё не пришли с ПК</div>
     <div class="note" style="padding:0">Обновите «Рабочую среду» на ПК и откройте её — список продукции придёт вместе с журналом заявок.</div></div>` };
   const row = (h, t, s) => `<button class="row" data-go="${h}"><span class="m"><span class="n">${esc(t)}</span>${s ? `<span class="d">${esc(s)}</span>` : ""}</span>${I.chev}</button>`;
-  let h = zSyncLine();
+  let h = zSyncLine(true) + prvBanner(aPrvKey() || "", true);
   h += `<div class="h2">Хронометраж</div>` + row("#aktf/bus", a.bus.name, "ГСМ · " + a.bus.fuel) + row("#aktf/coal", a.coal.name, "котельная · загрузка угля");
   const groups = {};
   a.products.forEach((p, i) => { (groups[p.g] = groups[p.g] || []).push([p, i]); });
@@ -278,11 +278,14 @@ function prvSend(key, cmd, title) {
   aReplace(prvHash(key));
   zSync(true);
 }
-function prvBanner(key) {
+function aPrvKey() { const m = ZMY.filter((x) => x.kind === "Пред" && String(x.key).startsWith("a:")).slice(-1)[0]; return m ? m.key : null; }
+function prvBanner(key, withTitle) {
   const my = prvOf(key);
   if (!my) return "";
-  const t = my.state === "wait" ? "⏳ ПК готовит предпросмотр…" : my.state === "err" ? "Предпросмотр не получился — открыть" : "👁 Предпросмотр готов — открыть";
-  return `<button id="prvbanner" class="btn sec" data-pv="open" data-v="${esc(key)}" style="${my.state === "err" ? "color:var(--bad)" : ""}">${t}</button>`;
+  if (key !== "z" && !AF[key.slice(2)]) return "";      // форму уже очистили или создали акт
+  const t = (my.state === "wait" ? "⏳ ПК готовит предпросмотр" : my.state === "err" ? "Предпросмотр не получился" : "👁 Предпросмотр готов") +
+    (withTitle ? ": " + my.title : "") + " — открыть";
+  return `<button id="prvbanner" class="btn sec" data-pv="open" data-v="${esc(key)}" style="height:auto;min-height:48px;padding:10px 14px;white-space:normal;line-height:1.3;${my.state === "err" ? "color:var(--bad)" : ""}">${esc(t)}</button>`;
 }
 function viewPrv(key) {
   const isA = key !== "z", top = backbar(isA ? "Акты" : "Заявки", "Предпросмотр");
@@ -313,8 +316,8 @@ document.addEventListener("click", (e) => {
   if (b) {
     e.stopPropagation();
     const a = b.dataset.pv, key = b.dataset.v;
-    if (a === "open") aReplace(prvHash(key));
-    else if (a === "fix") aReplace(prvForm(key));
+    if (a === "open") { if (["aktf", "rnew"].includes(route().a)) aReplace(prvHash(key)); else go(prvHash(key)); }
+    else if (a === "fix") aReplace(prvForm(key));   // предпросмотр стоит на месте формы — меняем обратно
     else if (key === "z") { if (ZF) { ZF.out = a; zSaveForm(); } zSubmit(); }
     else aSubmit(key.slice(2), a);
     return;
