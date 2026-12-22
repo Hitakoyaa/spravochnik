@@ -252,8 +252,7 @@ function aCoalForm(a, f) {
 
 /* ───────── предпросмотр с ПК ───────── */
 function aReplace(h) {          // форма ↔ предпросмотр — одна запись в истории («Назад» ведёт к списку актов)
-  history.replaceState({ d: depth(), p: (history.state || {}).p }, "", h);
-  lastNav = location.href + "|" + depth();
+  navReplace(h);
   render();
   document.getElementById("main").scrollTop = 0;
 }
@@ -465,7 +464,7 @@ function aSubmit(key, outOver) {
   zlsSet(LS_ZMY, ZMY); zSave();
   delete AF[key]; afSave();
   toast("Акт отправлен на ПК");
-  go("#akt");
+  goUp("#akt");
   zSync(true);
 }
 

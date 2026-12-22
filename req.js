@@ -585,7 +585,7 @@ function viewRnew(b) {
   const top = backbar("Заявки", "Новая заявка");
   const set = zSetupCard();
   if (set) return { top, main: set };
-  if (b) { const r = ZD.byId[b]; if (r) { ZF = zFormFrom(r); zSaveForm(); history.replaceState(null, "", "#rnew"); } }
+  if (b) { const r = ZD.byId[b]; if (r) { ZF = zFormFrom(r); zSaveForm(); navReplace("#rnew"); } }
   if (!ZF) { ZF = zNewForm("Оплата"); zSaveForm(); }
   const f = ZF, k = f.kind, L = ZD.lists;
   const inp = (fld, ph, v, extra) => `<input class="zin" data-zf="${fld}" value="${esc(v)}" placeholder="${esc(ph)}" ${extra || ""}>`;

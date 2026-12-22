@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.8.1";
+const APP_VERSION = "2.8.2";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -158,6 +158,16 @@ function daysTxt(d) { return d == null ? "нет расхода" : "~" + nf0.for
    — «Назад» из карточки — к списку, из вкладки — на Главную, с Главной — выход. */
 const SAVED = {};
 const ROOTS = ["home", "stock", "razn", "staff", "req", "more"];
+/* подразделы: списки со своими карточками (не карточки — их запись в истории карточкой не заменяется) */
+const SUBS = ["akt", "akth", "kom", "shtat", "vyr"];
+/* сменить адрес, не добавляя записи и не теряя глубину */
+function navReplace(h) { history.replaceState(Object.assign({}, history.state), "", h); lastNav = location.href + "|" + depth(); }
+function sameHash(a, b) { const f = (x) => { try { return decodeURIComponent(x || ""); } catch (e) { return x; } }; return f(a) === f(b); }
+/* закрыть форму и вернуться к списку h: шаг назад, если он там и лежит, иначе список встаёт на место формы */
+function goUp(h) {
+  if (sameHash((history.state || {}).p, h)) { navFwd = false; history.back(); return; }
+  navReplace(h); showNow(true);
+}
 let navFwd = false, pendingQ = null, pendingPush = null, lastNav = "";
 function depth() { return (history.state && history.state.d) || 1; }
 function routeOf(h) { const a = decodeURIComponent(String(h || "").replace(/^#\/?/, "")).split("/")[0] || "home"; return a; }
@@ -188,11 +198,14 @@ function go(h) {
   /* карточка: из списка — новая запись; из карточки в карточку — одна вложенная, дальше заменяем,
      а ссылка на предыдущую карточку — просто шаг назад (без «туда-сюда») */
   const st = history.state || {};
+  const c = st.c || 0;                                                // сколько карточек подряд открыто
   if (!ROOTS.includes(cur)) {
-    if (st.p === h) { navFwd = false; history.back(); return; }
-    if (depth() >= 4) { history.replaceState({ d: depth(), p: st.p }, "", h); showNow(true); return; }
+    if (sameHash(st.p, h)) { navFwd = false; history.back(); return; }
+    const pa = (x) => decodeURIComponent(x).split("/");
+    const tabs = to === cur && ((SUBS.includes(to) && pa(location.hash)[1]) || (to === "emp" && pa(h)[1] === pa(location.hash)[1]));
+    if (tabs || (c >= 2 && !SUBS.includes(to))) { navReplace(h); showNow(true); return; }   // вкладка/фильтр или третья карточка подряд
   }
-  history.pushState({ d: depth() + 1, p: location.hash }, "", h); showNow(true);
+  history.pushState({ d: depth() + 1, p: location.hash, c: SUBS.includes(to) ? 0 : c + 1 }, "", h); showNow(true);
 }
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));

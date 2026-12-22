@@ -361,7 +361,7 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   e.stopPropagation();
   if (b.dataset.unlock) { unlock(); return; }
-  if (b.dataset.schip) { staffChip = b.dataset.schip; if (location.hash === "#staff/abs") history.replaceState(null, "", "#staff"); render(); return; }
+  if (b.dataset.schip) { staffChip = b.dataset.schip; if (location.hash === "#staff/abs") navReplace("#staff"); render(); return; }
   const [id, f, v] = b.dataset.per.split(":");
   PER[id][f] = v;
   render(true);
