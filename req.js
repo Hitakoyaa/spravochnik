@@ -191,7 +191,7 @@ async function zSync(quiet) {
     if (!quiet) toast("Заявки: " + e.message);
   } finally {
     zBusy = false;
-    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act") && Date.now() - c.at < 180000);
+    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act" || c.c.t === "actfile") && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
     if ((changed || !quiet) && ["req", "rq", "prg", "akt", "akthc", "aktp", "rprv"].includes(r.a)) render(true);
