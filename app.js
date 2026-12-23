@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.8.3";
+const APP_VERSION = "2.9.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -135,7 +135,7 @@ async function saveData(d) {
 /* ───────── выборки ───────── */
 const GROUPS = [
   { id: "muka", label: "Мука", g: "Мука" },
-  { id: "korm", label: "Кормовая мука и отруби", g: "Кормовая мука и отруби" },
+  { id: "korm", label: "Кормовая и отруби", g: "Кормовая мука и отруби" },
   { id: "krupa", label: "Крупа", g: "Крупа" },
   { id: "kombi", label: "Комбикорм", g: "Комбикорм" }
 ];
@@ -173,12 +173,27 @@ function depth() { return (history.state && history.state.d) || 1; }
 function routeOf(h) { const a = decodeURIComponent(String(h || "").replace(/^#\/?/, "")).split("/")[0] || "home"; return a; }
 function tabOf(a) { const t = TABS.find((x) => x.act.includes(a)); return t ? t.id : null; }
 function saveScroll() { SAVED[location.hash || "#home"] = { y: document.getElementById("main").scrollTop, q: Q }; }
+/* короткий вход экрана: вперёд — снизу, назад — на месте */
+function enter(dir) {
+  const m = document.getElementById("main");
+  if (calm() || !m.animate) return;
+  m.animate([{ opacity: 0.35, transform: dir === "in" ? "translateY(10px)" : "none" }, { opacity: 1, transform: "none" }], { duration: 170, easing: "cubic-bezier(.2,.7,.2,1)" });
+}
 function showNow(fresh) {
   lastNav = location.href + "|" + depth();
   render();
-  document.getElementById("main").scrollTop = fresh ? 0 : 0;
+  document.getElementById("main").scrollTop = 0;
+  enter("in");
 }
-function go(h) {
+function calm() { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; }
+function go(h, fromNav) {
+  const top = document.getElementById("main");
+  if (ROOTS.includes(routeOf(h)) && ROOTS.includes(routeOf(location.hash)) && fromNav && tabOf(routeOf(h)) === tabOf(routeOf(location.hash))) {
+    /* повторное нажатие на открытую вкладку: сначала наверх, потом — сразу в поиск (большим пальцем) */
+    if (top.scrollTop > 40) top.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+    else { const q = document.getElementById("q"); if (q) q.focus(); }
+    return;
+  }
   if (location.hash === h) { render(); return; }
   const to = routeOf(h), cur = routeOf(location.hash);
   saveScroll();
@@ -227,6 +242,7 @@ function onNav() {
   if (s) pendingQ = s.q;
   render();
   document.getElementById("main").scrollTop = s ? s.y : 0;
+  enter("back");
 }
 window.addEventListener("popstate", onNav);
 window.addEventListener("hashchange", onNav);
@@ -258,11 +274,13 @@ function header(sub, ph) {
   const old = d ? daysOld(d) : 0;
   const cls = old > 3 ? "vold" : old >= 1 ? "old" : "";
   const oldTxt = old >= 1 ? ` · ${old} ${plural(old, "день", "дня", "дней")} назад` : "";
+  const now = new Date(), wd = now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+  const title = sub.startsWith("Справочник") ? wd[0].toUpperCase() + wd.slice(1) : sub;
   return `<header>
     <div class="hrow">
       <div style="flex:1;min-width:0">
-        <div class="hsub">${esc(sub)}${oldTxt}</div>
-        <div class="hdate num ${cls}">${d ? "Данные на " + esc(d) : "Нет данных"}</div>
+        <h1 class="htitle">${esc(title)}</h1>
+        <button class="hfresh num ${cls}" data-go="${old >= 1 || !d ? "#load" : "#about"}"><i></i>${d ? "данные на " + esc(d.slice(0, 5)) + oldTxt : "нет данных"}</button>
       </div>
       <button class="iconbtn boxed" aria-label="Сменить тему" data-act="theme">${isDark() ? I.sun : I.moon}</button>
     </div>
@@ -305,17 +323,17 @@ function viewHome() {
   ];
   const G = { prod: [], tara: [], syrie: [], gsm: gsmAttention(), sbor: [] };
   (DATA.ostatki.vnimanie || []).forEach((a) => {
-    if (a.tip === "tara") G.tara.push({ t: a.name, v: "−" + N(-a.svobodno_kg) + " шт", sort: a.svobodno_kg, sub: "под разнарядки", h: "#tara/" + encodeURIComponent(a.key), bad: true });
+    if (a.tip === "tara") G.tara.push({ id: a.name, t: taraShort(byKey(tara(), a.key), a.name), v: "−" + N(-a.svobodno_kg) + " шт", sort: a.svobodno_kg, sub: "под разнарядки", h: "#tara/" + encodeURIComponent(a.key), bad: true });
     else if (a.tip === "syrie") G.syrie.push({ t: a.name, v: "−" + T(-a.svobodno_kg) + " т", sort: a.svobodno_kg, h: "#razn/kombi", bad: true });
     else {
       const p = byKey(products(), a.key);
       if (p) G.prod.push({ t: p.name, v: "−" + W(-p.svobodno_kg), sort: p.svobodno_kg, kg: -p.svobodno_kg, h: "#item/" + encodeURIComponent(a.key), bad: true });
     }
   });
-  const taraSeen = new Set(G.tara.map((x) => x.t));
+  const taraSeen = new Set(G.tara.map((x) => x.id));
   taraLow().forEach((m) => {
     if (taraSeen.has(m.name) || (m.pod_razn_vmeste || []).some((n) => taraSeen.has(m.pod_razn_vmeste.join(" + ")))) return;
-    G.tara.push({ t: m.name, v: daysTxt(m.hvatit_dney), sort: 1e9 + m.hvatit_dney, sub: "запас", h: "#tara/" + encodeURIComponent(m.key), bad: m.hvatit_dney < 7 });
+    G.tara.push({ t: taraShort(m, m.name), v: daysTxt(m.hvatit_dney), sort: 1e9 + m.hvatit_dney, sub: "запас", h: "#tara/" + encodeURIComponent(m.key), bad: m.hvatit_dney < 7 });
   });
   (DATA.meta.preduprezhdeniya || []).forEach((w) => G.sbor.push({ t: w, v: "", sort: 0, h: "#about" }));
   Object.values(G).forEach((l) => l.sort((a, b) => a.sort - b.sort));
@@ -425,6 +443,11 @@ function krupaSyrie() {
     s.map((x) => `<div><span>${esc(x.syrie)}</span><b class="num">${x.v_bunkere_kg ? "в бункере " + W(x.v_bunkere_kg) : ""}${x.v_bunkere_kg && x.ne_zatareno_kg ? "<br>" : ""}${x.ne_zatareno_kg ? '<span class="warn">не затарено ' + W(x.ne_zatareno_kg) + "</span>" : ""}</b></div>`).join("") + `</div>`;
 }
 
+/* для Главной: «Мешки · Мука Жаксы 1/с 50 кг» вместо полного складского названия всех партий */
+function taraShort(m, name) {
+  const v = m && { "мешок": "Мешки", "пакет": "Пакеты", "этикетка": "Этикетки", "плёнка": "Плёнка" }[m.vid];
+  return v && (m.dlya || []).length ? v + " · " + m.dlya[0].replace(/^Мука /, "") : name;
+}
 function prTxt(m) {
   if (!m.pod_razn_nuzhno) return "";
   const r = m.pod_razn_raznica;
@@ -555,15 +578,16 @@ function rznRow(x) {
   const k = isK(x);
   const st = x.status === "aktivnaya" ? `<span class="badge b-info">${k ? "к отгрузке" : "активная"}</span>`
     : x.status === "zakryta" ? `<span class="badge b-warn">закрыта с остатком</span>` : `<span class="badge b-ok">${k ? "отгружено" : "выполнена"}</span>`;
-  const head = k ? `<span class="badge b-mute">${esc((x.pometka || "потребность").replace(/^Потребность/i, "потребность"))}</span>`
-    : `<span class="num" style="font-size:12px;font-weight:800;color:var(--muted)">${x.nomer ? "№ " + esc(x.nomer) : "без номера"}</span>`;
-  const right = !k && x.vagonov != null ? `<span class="num" style="margin-left:auto;font-size:12px;color:var(--muted)">${nf1.format(x.vagonov)} ваг.</span>` : "";
-  return `<button class="row" data-go="#rz/${encodeURIComponent(x.key)}" style="flex-direction:column;align-items:stretch;gap:8px;padding:14px">
-    <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${head}${st}${!k && x.pometka ? `<span class="badge b-warn">${esc(x.pometka)}</span>` : ""}${right}</span>
-    <span><span class="n" style="font-size:15px">${esc(x.pokupatel)}</span><span class="d">${esc(x.produkt_name)}</span></span>
-    <span class="grid3 num"><span>${k ? "Потребность" : "Всего"}<br><b>${T(x.obem_kg)}</b></span><span>Отгружено<br><b>${T(x.otgruzheno_kg)}</b></span><span>Остаток<br><b>${T(x.ostatok_kg)}</b></span></span>
+  const act = x.status === "aktivnaya";
+  const sub = [x.produkt_name, k ? (x.pometka || "потребность").replace(/^Потребность/i, "потребность") : x.nomer ? "№ " + x.nomer : "без номера"].join(" · ");
+  const marks = (act ? "" : st) + (!k && x.pometka ? `<span class="badge b-warn">${esc(x.pometka)}</span>` : "");
+  const last = act ? `<span class="rv">${T(x.ostatok_kg)} т</span><span class="rs2">${!k && x.vagonov >= 0.1 ? nf1.format(x.vagonov) + " ваг." : "осталось"}</span>`
+    : `<span class="rv">${T(x.obem_kg)} т</span><span class="rs2">всего</span>`;
+  return `<button class="row rz" data-go="#rz/${encodeURIComponent(x.key)}">
+    <span class="rz1"><span class="m"><span class="n">${esc(x.pokupatel)}</span><span class="d">${esc(sub)}</span></span><span class="r num">${last}</span></span>
     <span class="bar"><i style="width:${Math.min(100, x.procent)}%"></i></span>
-    <span class="num" style="font-size:12px;color:var(--muted)">отгружено ${nf1.format(x.procent)}% · тонны${x.snyata ? " · снята из свода " + esc(x.snyata) : ""}</span></button>`;
+    <span class="rz2 num"><span>отгружено ${T(x.otgruzheno_kg)} из ${T(x.obem_kg)} т</span><b>${nf0.format(x.procent)}%</b></span>
+    ${marks || x.snyata ? `<span class="rz2">${marks}${x.snyata ? `<span>снята из свода ${esc(x.snyata)}</span>` : ""}</span>` : ""}</button>`;
 }
 
 function viewRazn(f) {
@@ -688,17 +712,17 @@ function viewSoon(title, stage, what) {
 
 function viewMore() {
   const items = [
-    { t: "Загрузить данные", s: (DATA ? "сейчас: на " + DATA.meta.data_na_utro : "данных пока нет") + (typeof SYNC !== "undefined" && SYNC && SYNC.ek ? " · автообновление включено" : ""), h: "#load" },
-    { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная — Word делает ПК", h: "#akt" },
-    { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl" },
-    { t: "Коммунальные услуги", s: DATA && DATA.kom ? "жильцы, начисления, долги, тарифы · " + mLabel(DATA.kom.mesyacy[DATA.kom.mesyacy.length - 1]) : "нет в архиве", h: "#kom/nach" },
-    { t: "О данных", s: "даты источников, предупреждения сборщика", h: "#about" },
-    { t: "Настройки", s: "тема, порог дней для мешкотары", h: "#settings" }
+    { t: "Загрузить данные", s: (DATA ? "сейчас: на " + DATA.meta.data_na_utro : "данных пока нет") + (typeof SYNC !== "undefined" && SYNC && SYNC.ek ? " · автообновление включено" : ""), h: "#load", i: I.upload },
+    { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная", h: "#akt", i: I.req },
+    { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl", i: I.staff },
+    { t: "Коммунальные услуги", s: DATA && DATA.kom ? "жильцы, начисления, долги, тарифы · " + mLabel(DATA.kom.mesyacy[DATA.kom.mesyacy.length - 1]) : "нет в архиве", h: "#kom/nach", i: I.home },
+    { t: "О данных", s: "даты источников, предупреждения сборщика", h: "#about", i: I.stock },
+    { t: "Настройки", s: "тема, порог дней для мешкотары", h: "#settings", i: I.sun }
   ];
   return {
     top: backbar("Справочник экономиста", "Ещё"),
-    main: items.map((i) => `<button class="row" data-go="${i.h}"><span class="m"><span class="n">${i.t}</span><span class="d">${esc(i.s)}</span></span>${I.chev}</button>`).join("") +
-      `<div class="note">Тарифы предприятия и заметки — следующие шаги. Версия приложения ${APP_VERSION}.</div>`
+    main: items.map((i) => `<button class="row" data-go="${i.h}"><span class="ric">${i.i}</span><span class="m"><span class="n">${i.t}</span><span class="d">${esc(i.s)}</span></span>${I.chev}</button>`).join("") +
+      `<div class="note" style="text-align:center">Версия ${APP_VERSION}</div>`
   };
 }
 
@@ -828,7 +852,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-go],[data-act],[data-settheme],[data-porog],[data-grp]");
   if (!b) return;
   if (b.dataset.grp) { const g = b.dataset.grp; if (openGroups.has(g)) openGroups.delete(g); else openGroups.add(g); render(true); return; }
-  if (b.dataset.go) { go(b.dataset.go); return; }
+  if (b.dataset.go) { go(b.dataset.go, !!b.closest("#nav")); return; }
   if (b.dataset.settheme) { SET.theme = b.dataset.settheme; lsSet(LS_SET, SET); applyTheme(); render(); return; }
   if (b.dataset.porog) { SET.porog = +b.dataset.porog; lsSet(LS_SET, SET); render(); return; }
   const a = b.dataset.act;
@@ -897,6 +921,31 @@ async function handleArchive(f) {
 if (window.matchMedia) {
   try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (SET.theme === "auto") { applyTheme(); render(); } }); } catch (e) { /* */ }
 }
+
+/* тень под шапкой, когда список прокручен; обновление потягиванием вниз */
+(() => {
+  const m = document.getElementById("main"), tp = document.getElementById("top");
+  m.addEventListener("scroll", () => tp.classList.toggle("lift", m.scrollTop > 4), { passive: true });
+  const p = document.createElement("div"); p.className = "ptr"; p.innerHTML = "<i></i>"; document.getElementById("app").appendChild(p);
+  let y0 = null, dy = 0, busy = false;
+  const put = (v) => { p.style.transform = `translate(-50%, ${v}px)`; p.style.opacity = Math.min(1, v / 60); };
+  m.addEventListener("touchstart", (e) => { y0 = !busy && m.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  m.addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    dy = m.scrollTop > 0 ? 0 : Math.max(0, e.touches[0].clientY - y0);
+    p.classList.toggle("ready", dy > 130); put(Math.min(80, dy / 2));
+  }, { passive: true });
+  const end = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (dy <= 130) { put(0); return; }
+    busy = true; p.classList.add("spin");
+    try {
+      if ((SYNC && SYNC.ek) || ZS) { await syncNow(false); await zSync(true); } else toast("Автообновление не подключено — «Ещё → Загрузить данные»");
+    } finally { busy = false; p.classList.remove("spin", "ready"); put(0); }
+  };
+  m.addEventListener("touchend", end); m.addEventListener("touchcancel", () => { y0 = null; put(0); });
+})();
 
 applyTheme();
 syncTakeSetup();
