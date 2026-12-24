@@ -1,0 +1,157 @@
+/* Доступ коллегам — скрипт для приложения «Остатки и разнарядки».
+   Хранит только зашифрованные данные: расшифровать их может лишь подключённый телефон.
+   К Google Диску, почте и таблицам скрипт не обращается.
+
+   Если потерян телефон владельца: выберите вверху функцию resetOwner и нажмите «Выполнить»,
+   затем подключите скрипт в приложении заново. Все подключённые телефоны при этом отключатся. */
+
+var P = PropertiesService.getScriptProperties();
+var TRIES = 5, INV_MS = 10 * 60 * 1000;
+
+function resetOwner() { P.deleteAllProperties(); }
+
+function doGet() { return out({ ok: 1, app: 'dostup', v: 1 }); }
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    var q = JSON.parse(e.postData.contents);
+    return out(q.k ? owner(q) : device(q));
+  } catch (err) {
+    return out({ err: 'script', msg: String(err && err.message || err) });
+  } finally {
+    try { lock.releaseLock(); } catch (x) { }
+  }
+}
+
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function sha(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function load(id) { var v = /^[a-z0-9]{8,24}$/.test(String(id)) && P.getProperty('p:' + id); return v ? JSON.parse(v) : null; }
+function save(p) { P.setProperty('p:' + p.id, JSON.stringify(p)); }
+function people() {
+  var all = P.getProperties(), r = [];
+  for (var k in all) if (k.indexOf('p:') === 0) r.push(JSON.parse(all[k]));
+  return r.sort(function (a, b) { return a.at - b.at; });
+}
+function arch() { var a = P.getProperty('arch'); return a ? JSON.parse(a) : null; }
+function dropArch() { var a = arch(); if (a) { for (var i = 0; i < a.n; i++) P.deleteProperty('c:' + i); P.deleteProperty('arch'); } }
+
+/* ───── владелец ───── */
+function owner(q) {
+  var h = sha(q.k), adm = P.getProperty('adm');
+  if (q.a === 'init') {
+    if (String(q.k).length < 40) return { err: 'key' };
+    if (!adm) { P.setProperty('adm', h); return { ok: 1 }; }
+    return adm === h ? { ok: 1 } : { err: 'busy' };
+  }
+  if (!adm || adm !== h) return { err: 'denied' };
+  var p = q.id ? load(q.id) : null, now = Date.now();
+
+  if (q.a === 'state') return state();
+  if (q.a === 'invite') {
+    if (!p) {
+      if (!/^[a-z0-9]{8,24}$/.test(String(q.id))) return { err: 'id' };
+      p = { id: q.id, name: String(q.name || '').slice(0, 60), days: 3, at: now };
+    }
+    p.inv = { h: q.h, ch: q.ch, exp: now + INV_MS, n: 0 };
+    delete p.req; delete p.burn;
+    save(p); return state();
+  }
+  if (q.a === 'put') {
+    var old = arch(), ct = String(q.ct), set = {}, n = 0;
+    for (var i = 0; i < ct.length; i += 8000) set['c:' + (n++)] = ct.substr(i, 8000);
+    if (n > 45) return { err: 'big' };
+    set.arch = JSON.stringify({ v: q.v, d: q.d, iv: q.iv, n: n, at: now });
+    people().forEach(function (x) {
+      var w = (q.keys || {})[x.id];
+      x.wk = x.dev && w && w.at === x.dev.at ? w.wk : null;
+      set['p:' + x.id] = JSON.stringify(x);
+    });
+    P.setProperties(set, false);
+    if (old) for (var j = n; j < old.n; j++) P.deleteProperty('c:' + j);
+    return state();
+  }
+  if (!p) return { err: 'noperson' };
+  if (q.a === 'approve') {
+    if (!p.req || p.req.at !== q.at) return { err: 'noreq' };
+    p.dev = p.req; p.dev.ok = now; p.wk = null;
+    delete p.req; delete p.cl; delete p.inv;
+    save(p); return state();
+  }
+  if (q.a === 'reject') { delete p.req; delete p.inv; save(p); return state(); }
+  if (q.a === 'days') { p.days = Math.min(30, Math.max(1, +q.days || 3)); save(p); return state(); }
+  if (q.a === 'close') {
+    p.cl = { at: now, dt: p.dev ? p.dev.dt : null, seen: p.dev ? p.dev.seen || p.dev.ok : null, model: p.dev ? p.dev.model : '' };
+    delete p.dev; delete p.req; delete p.inv; p.wk = null;
+    save(p);
+    if (!people().some(function (x) { return x.dev; })) dropArch();
+    return state();
+  }
+  if (q.a === 'del') { if (p.dev) return { err: 'active' }; P.deleteProperty('p:' + p.id); return state(); }
+  return { err: 'action' };
+}
+function state() {
+  var a = arch();
+  return {
+    ok: 1, now: Date.now(), arch: a ? { v: a.v, d: a.d, at: a.at } : null,
+    people: people().map(function (p) {
+      return {
+        id: p.id, name: p.name, days: p.days, burn: p.burn || 0,
+        inv: p.inv ? { exp: p.inv.exp, n: p.inv.n } : null,
+        req: p.req ? { model: p.req.model, at: p.req.at } : null,
+        dev: p.dev ? { model: p.dev.model, at: p.dev.at, pub: p.dev.pub, seen: p.dev.seen || 0, got: p.dev.got || '', gotd: p.dev.gotd || '', key: !!p.wk } : null,
+        cl: p.cl ? { at: p.cl.at, seen: p.cl.seen, wiped: p.cl.wiped || 0, had: !!p.cl.dt, model: p.cl.model } : null
+      };
+    })
+  };
+}
+
+/* ───── телефон коллеги ───── */
+function device(q) {
+  var now = Date.now(), p;
+  if (q.a === 'join') {
+    if (String(q.dt).length < 40 || !q.pub || String(q.pub).length > 1000) return { err: 'bad' };
+    var h = sha(q.t);
+    p = people().filter(function (x) { return x.inv && x.inv.h === h; })[0];
+    if (!p) return { err: 'link' };
+    if (now > p.inv.exp) { delete p.inv; save(p); return { err: 'link' }; }
+    if (sha(q.t + ':' + q.c) !== p.inv.ch) {
+      p.inv.n++;
+      var left = TRIES - p.inv.n;
+      if (left <= 0) { delete p.inv; p.burn = now; }
+      save(p);
+      return left > 0 ? { err: 'code', left: left } : { err: 'burned' };
+    }
+    delete p.inv;                                   // ссылка и код — одноразовые
+    p.req = { dt: sha(q.dt), pub: q.pub, model: String(q.model || '').slice(0, 60), at: now };
+    save(p);
+    return { ok: 1, id: p.id };
+  }
+  p = load(q.id);
+  var dt = sha(q.dt);
+  if (q.a === 'wiped') {
+    if (p && p.cl && p.cl.dt === dt && !p.cl.wiped) { p.cl.wiped = now; save(p); }
+    return { ok: 1 };
+  }
+  if (q.a === 'sync') {
+    if (p && p.dev && p.dev.dt === dt) {
+      var a = arch(), r = { ok: 1, st: 'ok', now: now, days: p.days, d: a && p.wk ? { v: a.v, d: a.d, at: a.at } : null };
+      p.dev.seen = now;
+      if (r.d) {
+        if (q.have !== a.v + '|' + a.at) {
+          var ct = ''; for (var i = 0; i < a.n; i++) ct += P.getProperty('c:' + i);
+          r.box = { iv: a.iv, wk: p.wk, ct: ct };
+        }
+        p.dev.got = a.v; p.dev.gotd = a.d;
+      }
+      save(p); return r;
+    }
+    if (p && p.req && p.req.dt === dt) return { ok: 1, st: 'wait' };
+    return { ok: 1, st: 'closed' };
+  }
+  return { err: 'action' };
+}

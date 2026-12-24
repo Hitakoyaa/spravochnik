@@ -1,7 +1,7 @@
 // Офлайн-работа: всё приложение лежит в кэше телефона. Данные — отдельно, в памяти браузера.
-const VERSION = "spr-v2.9.1";
+const VERSION = "spr-v2.10.0";
 const FILES = [
-  "./", "./index.html", "./app.js", "./staff.js", "./vyr.js", "./gsm.js", "./sync.js", "./req.js", "./akt.js", "./kom.js", "./manifest.webmanifest",
+  "./", "./index.html", "./app.js", "./staff.js", "./vyr.js", "./gsm.js", "./sync.js", "./req.js", "./akt.js", "./kom.js", "./dostup.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-180.png",
   "./fonts/manrope-cyrillic-400-normal.woff2", "./fonts/manrope-cyrillic-600-normal.woff2",
   "./fonts/manrope-cyrillic-700-normal.woff2", "./fonts/manrope-cyrillic-800-normal.woff2",
@@ -10,13 +10,13 @@ const FILES = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== "share-inbox").map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("spr-") && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

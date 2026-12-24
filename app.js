@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.9.1";
+const APP_VERSION = "2.10.0";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -130,6 +130,7 @@ async function saveData(d) {
   if (ok) { try { localStorage.removeItem(LS_DATA); } catch (e) { /* */ } }
   else if (!lsSet(LS_DATA, d)) toast("Не удалось сохранить данные в памяти телефона");
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ }
+  setTimeout(doCheck, 1500);   // новые данные — отправить коллегам, если включено
 }
 
 /* ───────── выборки ───────── */
@@ -159,7 +160,7 @@ function daysTxt(d) { return d == null ? "нет расхода" : "~" + nf0.for
 const SAVED = {};
 const ROOTS = ["home", "stock", "razn", "staff", "req", "more"];
 /* подразделы: списки со своими карточками (не карточки — их запись в истории карточкой не заменяется) */
-const SUBS = ["akt", "akth", "kom", "shtat", "vyr"];
+const SUBS = ["akt", "akth", "kom", "shtat", "vyr", "dostup"];
 /* сменить адрес, не добавляя записи и не теряя глубину */
 function navReplace(h) { history.replaceState(Object.assign({}, history.state), "", h); lastNav = location.href + "|" + depth(); }
 function sameHash(a, b) { const f = (x) => { try { return decodeURIComponent(x || ""); } catch (e) { return x; } }; return f(a) === f(b); }
@@ -261,7 +262,7 @@ const TABS = [
   { id: "razn", label: "Разнарядки", ic: I.ship, h: "#razn/active", act: ["razn", "rz", "kontr"] },
   { id: "staff", label: "Персонал", ic: I.staff, h: "#staff", act: ["staff", "emp", "dep"] },
   { id: "req", label: "Заявки", ic: I.req, h: "#req", act: ["req", "rq", "prg", "rnew", "rprv"] },
-  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "aktp", "akth", "akthc", "kom", "komr"] }
+  { id: "more", label: "Ещё", ic: I.more, h: "#more", act: ["more", "load", "about", "settings", "shtat", "akt", "aktf", "aktp", "akth", "akthc", "kom", "komr", "dostup", "dos"] }
 ];
 
 function renderNav(r) {
@@ -713,6 +714,7 @@ function viewSoon(title, stage, what) {
 function viewMore() {
   const items = [
     { t: "Загрузить данные", s: (DATA ? "сейчас: на " + DATA.meta.data_na_utro : "данных пока нет") + (typeof SYNC !== "undefined" && SYNC && SYNC.ek ? " · автообновление включено" : ""), h: "#load", i: I.upload },
+    { t: "Доступ коллегам", s: doMoreTxt(), h: "#dostup", i: I.staff },
     { t: "Акты", s: "взвешивание, ГСМ автобуса, котельная", h: "#akt", i: I.req },
     { t: "Штатное расписание", s: P() && P().shtat ? "на " + P().shtat.data + " · окладники, сдельщики, вакансии" : "нет в архиве", h: "#shtat/okl", i: I.staff },
     { t: "Коммунальные услуги", s: DATA && DATA.kom ? "жильцы, начисления, долги, тарифы · " + mLabel(DATA.kom.mesyacy[DATA.kom.mesyacy.length - 1]) : "нет в архиве", h: "#kom/nach", i: I.home },
@@ -817,6 +819,8 @@ function render(mainOnly) {
     case "aktp": v = viewPrv("a:" + r.b); break;
     case "rprv": v = viewPrv("z"); break;
     case "akthc": v = viewAkthc(r.b); break;
+    case "dostup": v = viewDostup(); break;
+    case "dos": v = viewDos(r.b); break;
     case "kom": v = viewKom(r.b); break;
     case "komr": v = viewKomr(r.b); break;
     case "aktf": v = viewAktf(r.b); break;
@@ -828,6 +832,7 @@ function render(mainOnly) {
   if (mainOnly) return;
   document.getElementById("top").innerHTML = v.top;
   renderNav(r);
+  if (r.a === "dostup" || r.a === "dos") { if (Date.now() - doSeen > 5000 && !doErr) setTimeout(doCheck, 0); else doPoll(); } else doSheet = "";
   const on = document.querySelector(".chip.on");
   if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
@@ -955,6 +960,7 @@ dataInit().finally(() => {
   if (location.hash === "#share") takeShared(); else { navInit(); render(); }
   zInit().then(() => zSync(true));
   setTimeout(() => syncNow(true), 800);
+  setTimeout(doCheck, 3000);
 });
 
 if ("serviceWorker" in navigator) {
