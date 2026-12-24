@@ -191,7 +191,7 @@ async function zSync(quiet) {
     if (!quiet) toast("Заявки: " + e.message);
   } finally {
     zBusy = false;
-    const fresh = ZQ.some((c) => (c.c.t === "create" || c.c.t === "delete" || c.c.t === "act" || c.c.t === "actfile") && Date.now() - c.at < 180000);
+    const fresh = ZQ.some((c) => ["create", "update", "reprint", "delete", "act", "actfile"].includes(c.c.t) && Date.now() - c.at < 180000);
     if (fresh && !document.hidden) { clearTimeout(zSync.t); zSync.t = setTimeout(() => zSync(true), 3000); }
     const r = route();
     if ((changed || !quiet) && ["req", "rq", "prg", "akt", "akthc", "aktp", "rprv"].includes(r.a)) render(true);
@@ -332,7 +332,16 @@ function viewRq(id) {
   const rel = zRelated(r);
   if (rel.length) h += `<div class="h2">Похожие поступления по 1С</div>` + rel.map((x) => `<div class="row" style="cursor:default"><span class="m"><span class="d">${zRu(x.d)} · ${esc(x.sup)}</span><span class="n" style="font-size:13.5px">${esc(x.name)}</span></span>
       <span class="r"><span class="rv num" style="font-size:14px">${zPrice(x.p)}</span><span class="d" style="font-size:11.5px;color:var(--muted)">${zQty(x.q)} ${esc(x.unit)}</span></span></div>`).join("");
-  h = `<button class="btn sec" data-go="#rnew/${encodeURIComponent(r.id)}">↻ Повторить эту заявку</button>` + h;
+  const cy = new Date().getFullYear(), canEdit = +r.d.slice(0, 4) >= cy - 1 && !/\.doc$/i.test(r.src || "");
+  const my = ZMY.filter((m) => m.c && m.c.t === "reprint" && m.c.id === r.id && Date.now() - m.at < 3 * 864e5).slice(-1)[0];
+  let again = `<div style="display:flex;gap:8px"><button class="btn sec" style="flex:1;height:46px" data-zr="print" data-v="${esc(r.id)}">🖨 Ещё раз на ПК</button>
+    <button class="btn sec" style="flex:1;height:46px" data-zr="word" data-v="${esc(r.id)}">📄 Word на телефон</button></div>`;
+  if (my) again += `<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">${my.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК — ${my.out === "print" ? "печать" : "файл Word"}</span>`
+      : my.state === "err" ? `<span class="badge b-bad">ошибка</span><span class="note" style="padding:0">${esc(my.msg || "")}</span>` : `<span class="badge b-ok">✓ ${esc(my.msg || "готово")}</span>`}
+      ${my.file ? `<button class="btn sec" style="height:42px" data-z="share" data-v="${my.id}">📤 Отправить Word (WhatsApp, почта)</button>` : ""}</div>`;
+  const pendEd = ZQ.some((c) => c.c.t === "update" && c.c.id === r.id);
+  h = again + (pendEd ? `<div class="note">⏳ Изменение заявки ждёт ПК.</div>` : canEdit ? `<button class="btn sec" data-go="#rnew/${encodeURIComponent("e:" + r.id)}">✎ Изменить (номер прежний)</button>` : "")
+    + `<button class="btn sec" data-go="#rnew/${encodeURIComponent(r.id)}">↻ Повторить — новая заявка</button>` + h;
   if (+r.d.slice(0, 4) === new Date().getFullYear()) {
     const pend = ZQ.some((c) => c.c.t === "delete" && c.c.id === r.id);
     h += pend ? `<div class="note">⏳ Удаление ждёт ПК.</div>`
@@ -582,10 +591,21 @@ function zSaveForm() { zlsSet(LS_ZF, ZF); }
 function zNum(x) { const v = String(x || "").replace(/\s/g, "").replace(",", "."); return v === "" ? null : Number(v); }
 
 function viewRnew(b) {
-  const top = backbar("Заявки", "Новая заявка");
+  const top = backbar("Заявки", ZF && ZF.edit ? "Изменение заявки" : "Новая заявка");
   const set = zSetupCard();
   if (set) return { top, main: set };
-  if (b) { const r = ZD.byId[b]; if (r) { ZF = zFormFrom(r); zSaveForm(); navReplace("#rnew"); } }
+  if (b) {
+    const ed = b.startsWith("e:"), r = ZD.byId[ed ? b.slice(2) : b];
+    if (r) {
+      ZF = zFormFrom(r);
+      if (ed) {                         // изменение: номер и дата прежние, ПК перепишет эту же заявку
+        ZF.edit = { id: r.id, n: r.n, d: r.d }; ZF.from = "";
+        if (ZF.kind === "Оплата") ZF.accounts = "";      // пусто — как было в заявке
+        if (r.tech) { ZF.zatraty = r.tech.zatraty ? zTg(r.tech.zatraty) : "0"; ZF.techFrom = ""; }
+      }
+      zSaveForm(); prvDrop("z"); navReplace("#rnew");
+    }
+  }
   if (!ZF) { ZF = zNewForm("Оплата"); zSaveForm(); }
   const f = ZF, k = f.kind, L = ZD.lists;
   const inp = (fld, ph, v, extra) => `<input class="zin" data-zf="${fld}" value="${esc(v)}" placeholder="${esc(ph)}" ${extra || ""}>`;
@@ -595,14 +615,19 @@ function viewRnew(b) {
     <datalist id="zl-isp">${uniq(L.isp.concat(ZD.recs.map((r) => r.isp))).slice(0, 200).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     <datalist id="zl-tech">${(L.tech || []).map((t) => `<option value="${esc(zTechLabel(t))}">`).join("")}</datalist>
     <datalist id="zl-unit">${L.units.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
-  let h = `<div class="seg zkinds">${["Оплата", "ГСМ", "Закуп", "Ремонт", "Технопарк"].map((x) => `<button class="${k === x ? "on" : ""}" data-z="fkind" data-v="${x}">${x}</button>`).join("")}</div>`;
+  const ed = f.edit;
+  let h = ed ? `<div class="card" style="padding:12px 14px;gap:8px;display:flex;flex-direction:column;background:var(--warn-soft, #FFF4D6);border:1px solid #D9A62E">
+      <b style="color:#9A6700">✎ Изменение заявки № ${esc(ed.n)} от ${zRu(ed.d)} (${esc(ZT[k] || k)})</b>
+      <span class="note" style="padding:0;color:#9A6700">Номер и дата останутся прежними. ПК перепишет эту заявку в Word и в реестре.</span>
+      <button class="btn sec" style="height:40px;background:var(--surface2);color:var(--muted)" data-z="fcancel">✕ Отменить изменение</button></div>`
+    : `<div class="seg zkinds">${["Оплата", "ГСМ", "Закуп", "Ремонт", "Технопарк"].map((x) => `<button class="${k === x ? "on" : ""}" data-z="fkind" data-v="${x}">${x}</button>`).join("")}</div>`;
   if (f.from) h += `<div class="note">Заполнено ${esc(f.from)} — проверьте суммы и количество.</div>`;
   h += `<div class="card zform">`;
   if (k === "Оплата") {
     h += `<label>Получатель${inp("recipient", "ТОО «…» — начните печатать", f.recipient, 'list="zl-rec"')}</label>
       <label>Пометка после получателя${inp("note", "необязательно: предоплата 50%", f.note)}</label>
       <label>Банк получателя<select class="zin" data-zf="bank"><option value="">—</option>${L.banks.map((x) => `<option ${x === f.bank ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
-      <div style="display:flex;gap:8px"><label style="flex:1">Счетов${inp("accounts", "1", f.accounts, 'inputmode="numeric"')}</label>
+      <div style="display:flex;gap:8px"><label style="flex:1">Счетов${inp("accounts", ed ? "как было" : "1", f.accounts, 'inputmode="numeric"')}</label>
       <label style="flex:2">Форма оплаты<select class="zin" data-zf="form">${["Безналичный", "Наличный"].map((x) => `<option ${x === f.form ? "selected" : ""}>${x}</option>`).join("")}</select></label></div>`;
   } else if (k === "Ремонт") {
     h += `<label>Техника (марка)${inp("marka", "начните печатать: погрузчик, ПАЗ…", f.marka, 'list="zl-tech" data-ztech="1"')}</label>
@@ -634,21 +659,22 @@ function viewRnew(b) {
   h += `<button class="btn sec" data-z="addrow">＋ строка</button>`;
   if (k === "Оплата") h += `<div class="note" id="ztotal" style="font-size:15px;font-weight:800;color:var(--text);text-align:right">${zTotalTxt()}</div>`;
   h += zSignBlock(k);
-  h += `<div class="h2">После создания</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-z="fout" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-z="fout" data-v="word">📄 Word на телефон</button></div>
-    <div class="note">${f.out === "print" ? "ПК создаст заявку (номер, Word, реестр) и сразу распечатает на своём принтере." : "ПК создаст заявку и пришлёт файл Word — его можно отправить в WhatsApp или на почту."}
+  h += `<div class="h2">После ${ed ? "сохранения" : "создания"}</div><div class="seg"><button class="${f.out === "print" ? "on" : ""}" data-z="fout" data-v="print">🖨 Печать на ПК</button><button class="${f.out === "word" ? "on" : ""}" data-z="fout" data-v="word">📄 Word на телефон</button></div>
+    <div class="note">${ed ? (f.out === "print" ? "ПК исправит заявку (Word, реестр) и сразу распечатает её." : "ПК исправит заявку и пришлёт файл Word — его можно отправить в WhatsApp или на почту.")
+      : f.out === "print" ? "ПК создаст заявку (номер, Word, реестр) и сразу распечатает на своём принтере." : "ПК создаст заявку и пришлёт файл Word — его можно отправить в WhatsApp или на почту."}
     Выполняется через несколько секунд, если «Рабочая среда» на ПК открыта.</div>
     ${prvBanner("z")}<button class="btn sec" data-pv-send="z">👁 Предпросмотр</button>
-    <button class="btn" data-z="submit">Создать заявку</button>
-    <button class="btn sec" data-z="fclear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`;
+    <button class="btn" data-z="submit">${ed ? "Сохранить изменения" : "Создать заявку"}</button>
+    ${ed ? "" : `<button class="btn sec" data-z="fclear" style="background:var(--surface2);color:var(--muted)">Очистить форму</button>`}`;
   return { top, main: lists + h };
 }
 function zTotalTxt() { if (!ZF || ZF.kind !== "Оплата") return ""; const s = ZF.items.reduce((a, it) => a + (zNum(it.sum) || 0), 0); return s ? "Итого: " + N(s) + " ₸" : ""; }
 
 function zMyBlock() {
-  const my = ZMY.filter((m) => !["Акт", "АктП", "Пред"].includes(m.kind)).filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
+  const my = ZMY.filter((m) => !["Акт", "АктП", "Пред", "Копия"].includes(m.kind)).filter((m) => m.state === "wait" || (m.state === "err" && m.c) || (m.file && Date.now() - m.at < 3 * 864e5)).slice(-5).reverse();
   if (!my.length) return "";
   return `<div class="h2">С телефона</div>` + my.map((m) => {
-    const d = new Date(m.at), rid = { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Ремонт": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
+    const d = new Date(m.at), rid = m.rid || { "Оплата": "О", "ГСМ": "О", "Закуп": "З", "Ремонт": "З", "Технопарк": "Т" }[m.kind] + "-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + m.num;
     const st = m.state === "wait" ? `<span class="badge b-warn">⏳ ждёт ПК</span>` : m.state === "err" ? `<span class="badge b-bad">ошибка</span>`
       : (m.num && ZD.byId[rid] ? `<button class="badge b-ok" style="height:30px" data-go="#rq/${encodeURIComponent(rid)}">№ ${m.num} ›</button>` : `<span class="badge b-ok">№ ${m.num || "—"}</span>`);
     let share = m.file ? `<button class="btn sec" style="height:42px;margin-top:8px" data-z="share" data-v="${m.id}">📤 Отправить Word (WhatsApp, почта)</button>` : "";
@@ -672,7 +698,7 @@ function zBuild() {
   if (k === "Ремонт" && !String(f.marka || "").trim()) { toast("Укажите технику (марку)"); return null; }
   const data = { items };
   data.signers = zSigners(k).filter((x) => x["ставить"]).map((x) => [x["должность"], x["фио"]]);
-  if (k === "Оплата") Object.assign(data, { recipient: f.recipient, note: f.note, bank: f.bank, accounts: f.accounts || 1, form: f.form });
+  if (k === "Оплата") Object.assign(data, { recipient: f.recipient, note: f.note, bank: f.bank, accounts: f.accounts || (f.edit ? "" : 1), form: f.form });
   else if (k === "Ремонт") { data.isp = f.isp; data.tech = {}; TECH_F.forEach((x) => { data.tech[x] = String(f[x] || "").trim(); }); }
   else if (k !== "ГСМ") Object.assign(data, { purpose: f.purpose, isp: f.isp });
   const title = (k === "Оплата" ? (f.recipient || items[0].name) : k === "ГСМ" ? items[0].name : k === "Ремонт" ? f.marka + " — " + items[0].name : f.purpose + " — " + items[0].name).slice(0, 90);
@@ -680,19 +706,23 @@ function zBuild() {
 }
 function zPreview() {
   const b = zBuild(); if (!b) return;
-  prvSend("z", { t: "create", kind: b.k, data: b.data, out: "preview" }, b.title);
+  const ed = ZF.edit;
+  prvSend("z", ed ? { t: "update", id: ed.id, kind: b.k, data: b.data, out: "preview" } : { t: "create", kind: b.k, data: b.data, out: "preview" }, b.title);
 }
 async function zSubmit() {
   const b = zBuild(); if (!b) return;
   const f = ZF, { k, data, title } = b;
   const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   ZMY = ZMY.filter((m) => !(m.kind === "Пред" && m.key === "z"));
-  ZQ.push({ id, c: { t: "create", kind: k, data, out: f.out, copies: 1 }, at: Date.now(), sent: false });
-  ZMY.push({ id, kind: k, title, out: f.out, at: Date.now(), state: "wait", c: { t: "create", kind: k, data, out: f.out, copies: 1 } });
+  const ed = f.edit;
+  const cmd = ed ? { t: "update", id: ed.id, kind: k, data, out: f.out, copies: 1 } : { t: "create", kind: k, data, out: f.out, copies: 1 };
+  ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
+  ZMY.push(Object.assign({ id, kind: k, title: ed ? "✎ № " + ed.n + ": " + title : title, out: f.out, at: Date.now(), state: "wait", c: cmd },
+    ed ? { rid: ed.id, num: ed.n } : {}));
   ZMY = ZMY.slice(-30);
   zlsSet(LS_ZMY, ZMY); zSave();
   ZF = null; try { localStorage.removeItem(LS_ZF); } catch (e) { /* */ }
-  toast("Заявка отправлена на ПК");
+  toast(ed ? "Изменение отправлено на ПК" : "Заявка отправлена на ПК");
   go("#req");
   zSync(true);
 }
@@ -716,7 +746,8 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const a = b.dataset.z, v = b.dataset.v;
   if (a === "perall") { PER.pr = { k: "c" }; render(true); }
-  else if (a === "fkind") { if (ZF.kind !== v) { const keep = ZF; ZF = zNewForm(v); ZF.out = keep.out; zSaveForm(); render(true); } }
+  else if (a === "fcancel") { ZF = zNewForm(ZF.kind); zSaveForm(); prvDrop("z"); toast("Изменение отменено"); render(true); }
+  else if (a === "fkind") { if (ZF.kind !== v && !ZF.edit) { const keep = ZF; ZF = zNewForm(v); ZF.out = keep.out; zSaveForm(); render(true); } }
   else if (a === "fout") { ZF.out = v; zSaveForm(); render(true); }
   else if (a === "addrow") { ZF.items.push(zEmptyItem(ZF.kind)); zSaveForm(); render(true); }
   else if (a === "uprow" || a === "downrow") {
@@ -741,6 +772,20 @@ document.addEventListener("click", (e) => {
   else if (a === "mydel") { ZMY = ZMY.filter((x) => x.id !== v); zlsSet(LS_ZMY, ZMY); render(true); }
   else return;
   e.stopPropagation();
+}, true);
+document.addEventListener("click", (e) => {      // готовая заявка ещё раз: печать на ПК или Word
+  const b = e.target.closest("[data-zr]");
+  if (!b) return;
+  e.stopPropagation();
+  const r = ZD && ZD.byId[b.dataset.v];
+  if (!r) return;
+  const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), out = b.dataset.zr;
+  const cmd = { t: "reprint", id: r.id, out, copies: 1 };
+  ZQ.push({ id, c: cmd, at: Date.now(), sent: false });
+  ZMY.push({ id, kind: "Копия", title: "Ещё раз: № " + r.n + " от " + zRu(r.d), out, at: Date.now(), state: "wait", c: cmd });
+  ZMY = ZMY.slice(-30); zlsSet(LS_ZMY, ZMY); zSave();
+  toast(out === "print" ? "Печать отправлена на ПК" : "Запрос файла отправлен на ПК");
+  render(true); zSync(true);
 }, true);
 document.addEventListener("input", (e) => {
   const t = e.target;

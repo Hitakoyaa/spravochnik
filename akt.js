@@ -294,11 +294,11 @@ function viewPrv(key) {
   if (!my) return { top, main: `<div class="card big">Предпросмотра нет — форма изменилась или он устарел. Нажмите «Предпросмотр» в форме ещё раз.</div>` + fix };
   let body;
   if (my.state === "wait") body = `<div class="card big" style="gap:8px"><div style="font-weight:800">⏳ ПК готовит предпросмотр…</div>
-    <div class="note" style="padding:0">Обычно 5–15 секунд, если «Рабочая среда» на ПК открыта. Можно уйти с этого экрана — в форме появится кнопка «Предпросмотр готов». Ничего не сохраняется, пока не нажмёте «Создать».</div></div>`;
+    <div class="note" style="padding:0">Обычно 5–15 секунд, если «Рабочая среда» на ПК открыта. Можно уйти с этого экрана — в форме появится кнопка «Предпросмотр готов». Ничего не сохраняется, пока не нажмёте «${key === "z" && ZF && ZF.edit ? "Сохранить" : "Создать"}».</div></div>`;
   else if (my.state === "err" || !my.prev) body = `<div class="card big" style="gap:8px"><div class="bad" style="font-weight:800">Не получилось</div><div class="note" style="padding:0">${esc(my.msg || "ПК не прислал предпросмотр")}</div></div>`;
   else if (APV[my.id]) {
     const p = APV[my.id];
-    body = (p.num ? `<div class="note">Номер на сейчас — № ${p.num}. Окончательный номер ПК даст при создании.</div>` : "") + `<div class="card" style="padding:14px 16px">${aDocHtml(p.b)}</div>`;
+    body = (p.num ? `<div class="note">${p.edit ? `№ ${p.num} — номер не меняется.` : `Номер на сейчас — № ${p.num}. Окончательный номер ПК даст при создании.`}</div>` : "") + `<div class="card" style="padding:14px 16px">${aDocHtml(p.b)}</div>`;
   } else {
     body = `<div class="card big">Открываю…</div>`;
     const k = zKeys();
@@ -306,8 +306,9 @@ function viewPrv(key) {
   }
   const ready = my.state === "done" && my.prev;
   const dis = ready ? "" : 'disabled style="opacity:.5"';
-  const make = `<button class="btn" data-pv="print" data-v="${esc(key)}" ${dis}>🖨 Создать и распечатать на ПК</button>
-    <button class="btn sec" data-pv="word" data-v="${esc(key)}" ${dis}>📄 Создать — Word на телефон</button>`;
+  const ed = key === "z" && ZF && ZF.edit, act = ed ? "Сохранить" : "Создать";
+  const make = `<button class="btn" data-pv="print" data-v="${esc(key)}" ${dis}>🖨 ${act} и распечатать на ПК</button>
+    <button class="btn sec" data-pv="word" data-v="${esc(key)}" ${dis}>📄 ${act} — Word на телефон</button>`;
   return { top, main: make + fix + body + (ready ? make : "") };
 }
 document.addEventListener("click", (e) => {
