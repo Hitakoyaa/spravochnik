@@ -25,6 +25,19 @@ async function doPost(body) {
   return j;
 }
 
+/* ссылка из Telegram: …/#dsetup=<base64> — адрес и ключ с ПК; подключаем только после нажатия «Подключить» */
+let doAsk = null;
+function doTakeSetup() {
+  const m = /^#dsetup=([A-Za-z0-9_\-]+)/.exec(location.hash);
+  if (!m) return false;
+  try {
+    const c = JSON.parse(atob(b64u(m[1])));
+    if (DO_URL.test(c.u) && typeof c.k === "string" && c.k.length >= 40 && !(DO && DO.ok && DO.u === c.u && DO.k === c.k)) doAsk = { u: c.u, k: c.k };
+  } catch (e) { /* */ }
+  history.replaceState(history.state, "", "#dostup");
+  return true;
+}
+
 /* ───── что уходит коллегам: без персонала, зарплаты, заявок, актов, зерна по фирмам и комбикорма ───── */
 function doPack() {
   const pick = (o, ks) => { const r = {}; ks.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
@@ -120,8 +133,12 @@ function doErrBox() { return doErr ? `<div class="alert bad" role="alert"><span 
 function viewDostup() {
   doDrawn = doSig();
   const top = backbar("Ещё", "Доступ коллегам");
-  if (!DO || !DO.ok) return { top, main: `${doErrBox()}<div class="card big" style="gap:8px"><div style="font-size:17px;font-weight:800">Сначала подключите скрипт Google</div>
-      <div class="note" style="padding:0">Нужно один раз. Через него данные попадают на телефоны коллег. Удобнее сделать на ПК, а сюда прислать только адрес.</div></div>
+  if (doAsk) return { top, main: `${doErrBox()}<div class="card big" style="gap:12px"><div style="font-size:17px;font-weight:800">Подключить доступ коллегам?</div>
+      <div class="note" style="padding:0">Подключайте, только если сами сейчас отправили эту ссылку из «Рабочей среды» на ПК.${DO && DO.ok ? " Прежнее подключение на этом телефоне заменится." : ""}</div>
+      <button class="btn" data-do="take" ${doBusy ? "disabled" : ""}>${doBusy === "connect" ? "Подключаю…" : "Подключить"}</button><button class="btn sec" style="background:var(--surface2);color:var(--text)" data-do="notake">Отмена</button></div>` };
+  if (!DO || !DO.ok) return { top, main: `${doErrBox()}<div class="card big" style="gap:8px"><div style="font-size:17px;font-weight:800">Подключите с ПК</div>
+      <div class="note" style="padding:0">Нужно один раз. На ПК: «Рабочая среда» → «Заявки» → «👥 Коллеги». Там код скрипта и кнопка «Отправить ссылку в Telegram». Откройте эту ссылку на телефоне.</div></div>
+    <div class="h2">Без ПК</div>
     <div class="card kv">
       <div><span>1</span><b>script.google.com → «Новый проект»</b></div>
       <div><span>2</span><b>Удалить всё в окне и вставить код скрипта</b></div>
@@ -197,6 +214,13 @@ const doAct = {
     if (!doSave()) { toast("Память телефона недоступна"); return; }
     await doRun("connect", async () => { await doPost({ a: "init" }); DO.ok = 1; doSave(); await doPost({ a: "state" }); });
   },
+  async take() {
+    const was = DO, wasS = DS;
+    DO = { u: doAsk.u, k: doAsk.k, auto: true, inv: {} }; DS = null;
+    if (await doRun("connect", async () => { await doPost({ a: "init" }); await doPost({ a: "state" }); DO.ok = 1; if (!doSave()) throw new Error("память телефона недоступна"); })) { doAsk = null; render(); toast("Подключено"); }
+    else { DO = was; DS = wasS; }
+  },
+  notake() { doAsk = null; doErr = ""; render(); },
   forget(b) { if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Точно? Нажмите ещё раз"; return; } DO = null; DS = null; doErr = ""; localStorage.removeItem(LS_DO); render(); },
   retry() { doErr = ""; render(); doCheck(); },
   send() { return doRun("send", async () => { await doPost({ a: "state" }); await doPut(); toast("Отправлено: данные на " + DATA.meta.data_na_utro); }); },

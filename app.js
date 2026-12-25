@@ -1,7 +1,7 @@
 /* Справочник экономиста — приложение v1 (этап 1: Главная, Остатки, Разнарядки, загрузка данных). */
 "use strict";
 
-const APP_VERSION = "2.10.0";
+const APP_VERSION = "2.10.1";
 const LS_DATA = "spr_data_v1";
 const LS_SET = "spr_settings_v1";
 
@@ -233,7 +233,7 @@ function onNav() {
   if (k === lastNav) return;
   lastNav = k;
   if (location.hash === "#share") { takeShared(); return; }
-  if (syncTakeSetup() || zTakeSetup()) { render(); return; }
+  if (syncTakeSetup() || zTakeSetup() || doTakeSetup()) { render(); return; }
   if (pendingPush) {                                                  // мы на Главной — теперь во вкладку
     const h = pendingPush; pendingPush = null; navFwd = false;
     history.pushState({ d: 2 }, "", h); showNow(true); return;
@@ -955,6 +955,7 @@ if (window.matchMedia) {
 applyTheme();
 syncTakeSetup();
 zTakeSetup();
+doTakeSetup();
 dataInit().finally(() => {
   READY = true;
   if (location.hash === "#share") takeShared(); else { navInit(); render(); }
